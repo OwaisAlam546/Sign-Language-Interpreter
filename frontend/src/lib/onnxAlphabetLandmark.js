@@ -9,7 +9,7 @@ import * as ort from 'onnxruntime-web/wasm';
 import { extractAlphabetFeatures } from './alphabetLandmarkFeatures.js';
 import { isAcceptedPrediction } from './recognitionPolicy.js';
 
-export const DEBUG_LOCAL_ONNX = true;
+export const DEBUG_LOCAL_ONNX = Boolean(import.meta?.env?.DEV);
 
 const MODEL_URL = '/models/alphabet_landmark_model.onnx';
 const LABELS_URL = '/models/alphabet_landmark_labels.json';
@@ -22,6 +22,7 @@ let labelsPromise;
 ort.env.wasm.numThreads = 1;
 ort.env.wasm.proxy = false;
 ort.env.wasm.wasmPaths = {
+  mjs: '/models/onnxruntime/ort-wasm-simd-threaded.mjs',
   wasm: '/models/onnxruntime/ort-wasm-simd-threaded.wasm',
 };
 

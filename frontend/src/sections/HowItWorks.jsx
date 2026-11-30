@@ -70,8 +70,8 @@ const STEPS = [
     meta: 'Spatial Segmentation',
     metrics: [
       { label: 'Detector', value: 'Palm SSD' },
-      { label: 'Confidence', value: '99.4%' },
-      { label: 'Anchors', value: 'Single Hand' },
+      { label: 'Keypoints', value: '21 × 3D' },
+      { label: 'Tracking', value: 'Single Hand' },
     ],
   },
   {
@@ -102,23 +102,23 @@ const STEPS = [
     meta: 'ONNX Runtime Web (WASM)',
     metrics: [
       { label: 'Features', value: '90D Vector' },
-      { label: 'Classes', value: '26 Letters' },
-      { label: 'Inference', value: '< 15ms' },
+      { label: 'Classes', value: '28 Signs' },
+      { label: 'Inference', value: 'Client WASM' },
     ],
   },
   {
     n: '05',
     shortTitle: 'Interpret',
     tag: 'Sign → meaning',
-    headline: 'Hysteresis Debouncing & Token Assembly',
-    desc: 'High-confidence predictions must remain stable across consecutive frames before commitment. A neutral hand pose re-arms repetition, and a natural pause commits word tokens.',
+    headline: 'Stability Gating & Token Assembly',
+    desc: 'Accepted predictions (>= 0.65 confidence and >= 0.15 margin) must remain stable across consecutive frames before commitment. A leftward swipe deletes characters, and a pause commits spoken words.',
     icon: FiType,
     color: 'from-[#00D9FF] to-[#168BFF]',
     accent: '#168BFF',
     meta: 'Debounce State Machine',
     metrics: [
-      { label: 'Threshold', value: '> 0.85 Conf' },
-      { label: 'Debounce', value: '3 Frames' },
+      { label: 'Threshold', value: '>= 0.65 Conf' },
+      { label: 'Stability', value: '4 Frames' },
       { label: 'Output', value: 'Word Tokens' },
     ],
   },
@@ -625,9 +625,9 @@ export default function HowItWorks() {
 
             {/* Bottom HUD */}
             <div className="flex items-center justify-between text-[10px] text-slate-500 px-3.5 pb-1">
-              <span>INFERENCE: 11.2ms</span>
+              <span>INPUT: 90D VECTOR</span>
               <span className="text-cyan-400 font-semibold">PREDICTION: 'H'</span>
-              <span>27 CLASSES</span>
+              <span>28 CLASSES</span>
             </div>
           </div>
         );
@@ -665,15 +665,15 @@ export default function HowItWorks() {
                   <div className="text-lg sm:text-xl font-display font-bold text-white tracking-wide">"HELLO"</div>
                 </div>
                 <span className="ml-2 rounded bg-cyan-400/20 px-2.5 py-0.5 text-[10px] text-cyan-300 font-mono hidden sm:inline">
-                  PAUSE: 800ms
+                  PAUSE: 1200ms
                 </span>
               </div>
             </div>
 
             {/* Bottom HUD */}
             <div className="flex items-center justify-between text-[10px] text-slate-500 px-3.5 pb-1">
-              <span>NEUTRAL POSE: ARMED</span>
-              <span className="text-cyan-400">HYSTERESIS: 3 FRAMES</span>
+              <span>SWIPE-LEFT: DELETE</span>
+              <span className="text-cyan-400">STABILITY: 4 FRAMES</span>
               <span>TOKEN: COMMITTED</span>
             </div>
           </div>
@@ -720,8 +720,8 @@ export default function HowItWorks() {
 
             {/* Bottom HUD */}
             <div className="flex items-center justify-between text-[10px] text-slate-500 px-3.5 pb-1">
-              <span>SAMPLING: 48kHz</span>
-              <span className="text-cyan-400">LATENCY: &lt; 12ms</span>
+              <span>OUTPUT: AUDIO</span>
+              <span className="text-cyan-400">ENGINE: WEB SPEECH</span>
               <span>SYNTHESIS: EN-US</span>
             </div>
           </div>

@@ -1,5 +1,7 @@
 # SignSpeak AI — Critical Live Recognition Accuracy Audit & Technical Remediation Report
 
+> **Historical Checkpoint Note:** This report records the November 13, 2026 remediation that wired `alphabet_landmark_model.onnx` (then 26 classes `A–Z`) into `LiveDemo.jsx`. Subsequent pre-WLASL updates expanded the model to **28 classes (`A–Z`, `DEL`, `SPACE`)** and added horizontal Left-Swipe Delete (`SwipeDeleteDetector`), which remain active in the restored codebase.
+
 **Date:** November 13, 2026  
 **Auditor / Engineering Lead:** Antigravity AI Systems Team  
 **Scope:** Client-Side Computer Vision Pipeline, MediaPipe Hand Tracking, ONNX Runtime Web Inference, Transition Stabilization, Heuristic Fallbacks, and Telemetry Diagnostics.
@@ -225,7 +227,7 @@ In accordance with academic and engineering standards, physical reference docume
 | `frontend/src/lib/recognitionPolicy.js` | Set `MIN_RECOGNITION_CONFIDENCE = 0.65`, `MIN_TOP2_MARGIN = 0.15`; added `serviceState === 'error'` rejection. |
 | `frontend/src/lib/aslLandmarksData.js` | Clean ESM export of 2D reference landmark topologies for Node and browser runtime. |
 | `frontend/scripts/test-recognition-regression.mjs` | Automated 12-scenario regression test harness. |
-| `frontend/scripts/dataset_reference_landmarks.json` | Verified 3D MediaPipe landmark references for all 26 letters extracted from training dataset. |
+| `frontend/scripts/dataset_reference_landmarks.json` | Verified 3D MediaPipe landmark references (26 A–Z at checkpoint; later expanded to 28 classes with DEL and SPACE). |
 | `docs/ASL_MODEL_TRAINING_REFERENCE.png` | Visual training dataset reference poster. |
 | `docs/ASL_MODEL_TRAINING_REFERENCE.pdf` | Comprehensive academic dataset documentation PDF. |
 | `docs/LIVE_RECOGNITION_AUDIT.md` | Master engineering audit and remediation report. |

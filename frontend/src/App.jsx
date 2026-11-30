@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import Background from './components/Background.jsx';
 import Cursor from './components/Cursor.jsx';
 import ScrollProgress from './components/ScrollProgress.jsx';
@@ -9,11 +10,12 @@ import SupportedGestures from './sections/SupportedGestures.jsx';
 import Model from './sections/Model.jsx';
 import Team from './sections/Team.jsx';
 import ContactCTA from './sections/ContactCTA.jsx';
-import ContactPage from './sections/ContactPage.jsx';
-import AnalyticsPage from './sections/AnalyticsPage.jsx';
 import Footer from './sections/Footer.jsx';
 import WaveDivider from './components/WaveDivider.jsx';
 import { useRouter } from './context/RouterContext.jsx';
+
+const ContactPage = lazy(() => import('./sections/ContactPage.jsx'));
+const AnalyticsPage = lazy(() => import('./sections/AnalyticsPage.jsx'));
 
 export default function App() {
   const { path } = useRouter();
@@ -29,9 +31,13 @@ export default function App() {
 
       <main className="relative z-10">
         {isAnalyticsPage ? (
-          <AnalyticsPage />
+          <Suspense fallback={null}>
+            <AnalyticsPage />
+          </Suspense>
         ) : isContactPage ? (
-          <ContactPage />
+          <Suspense fallback={null}>
+            <ContactPage />
+          </Suspense>
         ) : (
           <>
             <Hero />

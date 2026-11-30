@@ -109,7 +109,7 @@ export const WORDS = [
   },
 ];
 
-// Model performance numbers.
+// Model metadata (active 28-class 90D Alphabet ONNX model).
 export const MODEL = {
   accuracy: null,
   precision: null,
@@ -117,8 +117,8 @@ export const MODEL = {
   f1: null,
   latencyMs: null,
   fps: 30,
-  classes: 27, // A–Z + synthetic HELLO
-  dataset: 'Kaggle ASL Alphabet stills + synthetic HELLO',
+  classes: 28, // A–Z + DEL + SPACE
+  dataset: 'Kaggle ASL Alphabet (A–Z, DEL, SPACE)',
   samples: 'not recorded',
   epochs: 'not recorded',
   trainSplit: 'not independently evaluated',
@@ -133,23 +133,23 @@ export const CONFUSION_HEAT = [
 
 export const TECH_STACK = [
   { name: 'React', role: 'Interface', color: '#61DAFB' },
-  { name: 'Flask', role: 'Backend', color: '#FFFFFF' },
-  { name: 'FastAPI', role: 'Backend', color: '#009688' },
+  { name: 'ONNX Runtime Web', role: 'Browser ML', color: '#00D9FF' },
+  { name: 'Express', role: 'API Gateway', color: '#FFFFFF' },
+  { name: 'FastAPI', role: 'AI Service', color: '#009688' },
   { name: 'TensorFlow', role: 'Deep Learning', color: '#FF6F00' },
   { name: 'Keras', role: 'Model', color: '#D00000' },
   { name: 'MediaPipe', role: 'Hand Tracking', color: '#34C759' },
-  { name: 'OpenCV', role: 'Vision', color: '#5C3EE8' },
-  { name: 'Python', role: 'Logic', color: '#3776AB' },
-  { name: 'SQLite', role: 'Data', color: '#0B3D91' },
+  { name: 'Python', role: 'Backend ML', color: '#3776AB' },
+  { name: 'MongoDB', role: 'Database', color: '#10AA50' },
 ];
 
 export const ARCH_STEPS = [
   { label: 'Frontend', sub: 'React · Live UI', color: 'from-sky-400 to-cyan-400' },
-  { label: 'REST API', sub: 'HTTP · JSON', color: 'from-cyan-400 to-teal-400' },
-  { label: 'Flask', sub: 'OpenCV preprocessing', color: 'from-teal-400 to-emerald-400' },
-  { label: 'MediaPipe', sub: '21 landmark extraction', color: 'from-emerald-400 to-green-400' },
-  { label: 'ONNX Runtime Web', sub: '90D landmark classification', color: 'from-green-400 to-orange-400' },
-  { label: 'Speech Engine', sub: 'TTS Output', color: 'from-orange-400 to-rose-400' },
+  { label: 'MediaPipe', sub: '21 landmarks (browser)', color: 'from-cyan-400 to-teal-400' },
+  { label: 'ONNX Runtime Web', sub: '90D · 28-class classifier', color: 'from-teal-400 to-emerald-400' },
+  { label: 'Express Gateway', sub: 'Auth · REST · Proxy', color: 'from-emerald-400 to-green-400' },
+  { label: 'FastAPI Service', sub: 'Optional Keras & TTS', color: 'from-green-400 to-orange-400' },
+  { label: 'Speech Engine', sub: 'Web Speech TTS', color: 'from-orange-400 to-rose-400' },
 ];
 
 export const TEAM = [

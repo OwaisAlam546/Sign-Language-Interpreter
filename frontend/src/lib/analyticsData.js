@@ -172,48 +172,48 @@ export const ANALYTICS_DATA = {
   classes,
   confusionMatrix: cm,
 
-  // Evaluation Status & Model ID
+  // Evaluation Status & Model ID (Historical 26-Class A–Z Benchmark Snapshot)
   status: {
-    badge: 'Verified Benchmark Evaluation',
+    badge: 'Historical 26-Class Benchmark Snapshot',
     state: 'verified',
     engine: 'ONNX Runtime Web (WASM SIMD)',
     environment: 'Client-Side In-Browser Inference',
-    modelName: 'alphabet_landmark_model.onnx (159 KB)',
-    architecture: 'MediaPipe 21 Landmark Keypoints → 63-Feature MLP Classifier',
-    dataset: 'Kaggle ASL Alphabet (1,762 Held-Out Test Frames, 11,742 Total)',
-    description: 'Measured on 1,762 un-augmented test frames from the held-out Kaggle ASL partition.',
+    modelName: 'alphabet_landmark_model.onnx (26-Class Snapshot; Runtime is 28-Class)',
+    architecture: 'MediaPipe 21 Landmark Keypoints → 90-Feature MLP Classifier (26-Class A–Z Snapshot)',
+    dataset: 'Kaggle ASL Alphabet A–Z Subset (1,762 Held-Out Test Frames, 11,742 Total; precedes DEL/SPACE)',
+    description: 'Measured on 1,762 un-augmented A–Z frames from the earlier 26-class Kaggle ASL benchmark before DEL and SPACE were added.',
   },
 
   // Four Verified Headline Metrics (Secondary to visualizations)
   summary: {
     testAccuracy: {
-      label: 'Held-Out Test Accuracy',
+      label: 'Held-Out Test Accuracy (26-Class Snapshot)',
       value: `${(benchmarkRaw.accuracy * 100).toFixed(1)}%`,
       exactValue: `${(benchmarkRaw.accuracy * 100).toFixed(2)}%`,
       ratio: `1,756 / ${benchmarkRaw.total_samples}`,
-      badge: 'Held-Out Test Partition',
-      explanation: 'Evaluated on 1,762 un-augmented test images from the Kaggle ASL dataset. Live camera accuracy varies with real-world lighting and angles.',
+      badge: '26-Class A–Z Snapshot',
+      explanation: 'Evaluated on 1,762 un-augmented A–Z test images from the earlier 26-class benchmark (before DEL/SPACE expansion). Live camera accuracy varies with real-world lighting and angles.',
     },
     macroF1: {
       label: 'Macro F1-Score',
       value: `${(benchmarkRaw.macro_f1 * 100).toFixed(1)}%`,
       exactValue: `${(benchmarkRaw.macro_f1 * 100).toFixed(2)}%`,
-      badge: 'Balanced Across 26 Classes',
-      explanation: 'Unweighted mean of F1 scores across all 26 alphabet classes, reflecting balanced precision and recall.',
+      badge: 'Balanced Across 26 A–Z Classes',
+      explanation: 'Unweighted mean of F1 scores across the 26 A–Z benchmark classes, reflecting balanced precision and recall on that snapshot.',
     },
     classesEvaluated: {
-      label: 'Classes Evaluated',
-      value: '26 Classes',
-      exactValue: '26 / 26',
-      badge: 'Alphabet A–Z',
-      explanation: 'Full ASL alphabet evaluated (A–Z). Word signs like HELLO and YES are sequence-based.',
+      label: 'Classes in Snapshot',
+      value: '26 A–Z (Snapshot)',
+      exactValue: '26 / 26 A–Z (Active Runtime: 28 w/ DEL & SPACE)',
+      badge: 'Historical A–Z Split',
+      explanation: 'Benchmark matrix covers the 26 A–Z letters prior to adding DEL and SPACE. No word-recognition model is active.',
     },
     testSamples: {
       label: 'Held-Out Test Samples',
       value: '1,762 Samples',
       exactValue: `${benchmarkRaw.total_samples} Test Frames`,
       badge: '15% Held-Out Split',
-      explanation: 'Unseen test partition drawn from the 11,742 total Kaggle ASL Alphabet dataset.',
+      explanation: 'Unseen test partition drawn from the 11,742-sample 26-class Kaggle ASL Alphabet benchmark.',
     },
   },
 

@@ -23,8 +23,32 @@ export default function Cursor() {
     let my = window.innerHeight / 2;
     let rx = mx;
     let ry = my;
-    let hover = false;
-    let rafId;
+    let lastHover = false;
+    let rafId = 0;
+
+    const loop = () => {
+      rafId = 0;
+      const dx = mx - rx;
+      const dy = my - ry;
+      if (Math.abs(dx) < 0.1 && Math.abs(dy) < 0.1) {
+        rx = mx;
+        ry = my;
+      } else {
+        rx += dx * 0.16;
+        ry += dy * 0.16;
+      }
+      const ring = ringRef.current;
+      if (ring) {
+        ring.style.transform = `translate(${rx}px, ${ry}px) translate(-50%, -50%)`;
+      }
+      if (rx !== mx || ry !== my) {
+        rafId = requestAnimationFrame(loop);
+      }
+    };
+
+    const startLoop = () => {
+      if (!rafId) rafId = requestAnimationFrame(loop);
+    };
 
     const onMove = (e) => {
       mx = e.clientX;
@@ -33,28 +57,25 @@ export default function Cursor() {
       const dot = dotRef.current;
       if (dot) dot.style.transform = `translate(${mx}px, ${my}px) translate(-50%, -50%)`;
       const target = e.target instanceof Element ? e.target : null;
-      hover = !!(target && target.closest('a,button,[role="button"],input,textarea,select,summary'));
-    };
-
-    const loop = () => {
-      rx += (mx - rx) * 0.16;
-      ry += (my - ry) * 0.16;
-      const ring = ringRef.current;
-      if (ring) {
-        const size = hover ? 58 : 38;
-        ring.style.width = `${size}px`;
-        ring.style.height = `${size}px`;
-        ring.style.transform = `translate(${rx}px, ${ry}px) translate(-50%, -50%)`;
+      const nextHover = !!(target && target.closest('a,button,[role="button"],input,textarea,select,summary'));
+      if (nextHover !== lastHover) {
+        const ring = ringRef.current;
+        if (ring) {
+          const size = nextHover ? 58 : 38;
+          ring.style.width = `${size}px`;
+          ring.style.height = `${size}px`;
+          lastHover = nextHover;
+        }
       }
-      rafId = requestAnimationFrame(loop);
+      startLoop();
     };
 
-    window.addEventListener('mousemove', onMove);
-    rafId = requestAnimationFrame(loop);
+    window.addEventListener('mousemove', onMove, { passive: true });
+    startLoop();
 
     return () => {
       window.removeEventListener('mousemove', onMove);
-      cancelAnimationFrame(rafId);
+      if (rafId) cancelAnimationFrame(rafId);
       document.documentElement.classList.remove('has-cursor');
     };
   }, []);

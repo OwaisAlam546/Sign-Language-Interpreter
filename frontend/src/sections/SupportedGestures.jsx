@@ -1252,8 +1252,8 @@ export default function SupportedGestures() {
       <div className="relative z-10 mx-auto max-w-7xl">
         <SectionHeading
           eyebrow="Interactive Sign Library"
-          title="26 Letters. 15 Words. Live Animated Signs."
-          sub="Experience sign language gestures in an interactive 3D circular wheel and grid. Search any letter or word to highlight matching signs with live signing."
+          title="26 Letters. 15 Reference Signs. Live Previews."
+          sub="Explore interactive 3D handshape previews for 26 ASL letters and 15 common reference signs. Live camera translation recognizes the 28-class alphabet and control set (A–Z, DEL, SPACE)."
         />
 
         {/* Controls Bar: Tabs, View Mode Switcher, Search */}

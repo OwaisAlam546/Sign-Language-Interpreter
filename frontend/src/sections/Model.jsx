@@ -220,7 +220,7 @@ export default function Model() {
         <SectionHeading
           eyebrow="Model Performance"
           title="Numbers That Speak"
-          sub="The bundled model covers A–Z plus synthetic HELLO. Independent signer/video accuracy evaluation is required before performance can be claimed."
+          sub="The active 90D ONNX model covers 28 classes (A–Z, DEL, SPACE). Independent multi-signer live evaluation is required before real-world performance can be claimed."
         />
 
         <div className="grid items-stretch gap-4 sm:gap-5 lg:grid-cols-[1fr_1.25fr]">

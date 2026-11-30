@@ -1,58 +1,51 @@
 # SignSpeak AI — Frontend
 
-> **Breaking Communication Barriers Through AI** — Real-Time Sign Language Translator (Final Year Project · BCA VI · Ramaiah College)
+> **Breaking Communication Barriers Through AI** — Real-Time ASL Alphabet Translator (Final Year Project · BCA VI · Ramaiah College)
 
-A frontend for a real-time sign-language recognition prototype. Webcam → MediaPipe hand landmarks → server TensorFlow sequence prediction → text + speech. This repo is the **frontend presentation layer**; the model pipeline runs through the gateway to the FastAPI service.
+React + Vite frontend for real-time ASL fingerspelling translation. Live webcam recognition runs **entirely client-side** in the browser using MediaPipe `HandLandmarker` and ONNX Runtime Web (WASM), while optionally probing the Express Gateway / FastAPI backend for health status.
 
 ## Tech
 
-- **Vite + React 18** — component-based architecture
-- **Tailwind CSS** — custom design system (dark glassmorphism, gradient text, glow)
-- **GSAP + ScrollTrigger** — scroll reveals, split-text, timeline spines, scrub animations
-- **Lenis** — buttery smooth scrolling
-- **Framer Motion** — hero entrance, micro-interactions
-- **react-icons** — feather icons
+- **Vite + React 18** — component-based SPA with lightweight client routing (`/`, `/analytics`, `/contact`)
+- **MediaPipe (`@mediapipe/tasks-vision`)** — local single-hand 21-landmark detection (`numHands: 1`) + 1-Euro smoothing (`oneEuroLandmarks.js`)
+- **ONNX Runtime Web (`onnxruntime-web/wasm`)** — browser inference on `alphabet_landmark_model.onnx` (`[1, 90] -> [1, 28]`)
+- **Tailwind CSS, GSAP + ScrollTrigger, Lenis, Framer Motion** — styling and motion system
 
-## Run
+## Run & Verify
 
 ```bash
 npm install
 npm run dev        # http://localhost:5173
-npm run build      # production build
-npm run preview    # serve production build
+npm run build      # production bundle (dist/)
+npm run test       # node scripts/smoke-test.mjs (28-class ONNX & asset verification)
 ```
 
-## Sections
+## Pages & Sections
 
-| Section | Highlights |
+| Route / Section | Highlights |
 |---|---|
-| Hero | Editorial lockup, **auto-signing MediaPipe hand** (21 animated landmarks), magnetic CTAs, live stats |
-| Live Demo | Real webcam via `getUserMedia`, 12-frame server-model inference, stability-gated text, wrapping committed words, confidence/FPS/latency HUD |
-| How It Works | 6-step pipeline timeline with scroll-drawn spine |
-| Features | Glass cards with glow + sheen |
-| Gesture Library | Searchable A–Z + words grid, hover shows live-signing preview |
-| Model | Gauge, animated counters, training-loss curve, per-letter bars, confusion heatmap |
-| Tech Stack | Glowing tech wall + giant marquee |
-| About | Problem statement, objective, scope, roadmap |
-| Team | Owais · Niranjan · Raman — gradient cards |
-| Architecture | Animated layered flow diagram |
-| Screenshots | Snap carousel + fullscreen preview modal |
-| Contact | Floating-label glass form with validation |
-| Footer | Watermark, quick links, back-to-top |
+| `/` → Hero | Editorial lockup, animated 21-landmark hand canvas, pipeline status chips |
+| `/` → Live Demo | Webcam (`getUserMedia`), uploaded video test, and synthetic UI demo (`Try Demo`); client-side 90D ONNX inference across **28 classes (`A–Z`, `DEL`, `SPACE`)**, motion transition suppression, horizontal Left-Swipe Delete (`SwipeDeleteDetector`), browser speech synthesis, and toggleable Developer Diagnostics HUD |
+| `/` → How It Works | 6-step pipeline walkthrough (camera → landmarks → 90D ONNX WASM → text/speech) |
+| `/` → Supported Gestures | Searchable A–Z + common ASL reference library with hand-landmark previews |
+| `/` → Model & Team & ContactCTA | Model card overview, team profiles, navigation CTA |
+| `/analytics` | Model evaluation and analytics dashboard (`AnalyticsPage`) |
+| `/contact` | Interactive 3D globe contact page (`ContactPage`) |
 
-## Notes
+## Recognition Notes
 
-- The **Live Demo camera** requires browser permission (`getUserMedia`) and a running gateway plus AI service. It deliberately shows no simulated translations when either is unavailable.
-- The bundled model is a 27-label prototype (A–Z plus synthetic `HELLO`). It needs an independently evaluated, signer-separated video dataset before accuracy claims can be made.
-- Accessibility: `prefers-reduced-motion` respected, ARIA labels, keyboard-navigable, semantic landmarks.
+- **Self-contained browser recognition:** Camera translation does **not** require a running backend gateway or Python service. Backend probing (`/api/v1/ai/health`) is asynchronous and informational only.
+- **Active class scope:** Static recognition covers **28 classes (`A–Z`, `DEL`, `SPACE`)** via `alphabet_landmark_model.onnx`, with rule-based fallback (`handClassifier.js`) triggered only if ONNX inference throws. Static `DEL` commits are suppressed in `LiveDemo.jsx` in favor of intentional horizontal left-swipe gestures (`swipeDeleteDetector.js`) to prevent accidental deletions.
+- **No word-sign model:** No word-level or dual-hand sequence model is active in the browser pipeline.
 
 ## Folder Structure
 
-```
+```text
 src/
-├── components/     # SmoothScroll, Cursor, Background, HandSkeleton, MagneticButton,
-│                   # SplitText, Reveal, Counter, SectionHeading, Marquee, Navbar, ScrollProgress
-├── sections/       # Hero, LiveDemo, HowItWorks, Features, SupportedGestures, Model,
-│                   # TechStack, AboutProject, Team, Architecture, Screenshots, Contact, Footer
-└── lib/            # data.js (content: letters, words, model stats, team…)
+├── components/     # HandOverlay, HandSkeleton, Navbar, Background, Reveal, Cursor, etc.
+├── context/        # RouterContext, ThemeContext
+├── sections/       # Hero, LiveDemo, HowItWorks, SupportedGestures, Model, Team, ContactCTA,
+│                   # AnalyticsPage, ContactPage (via analytics/SpinningGlobe.jsx), Footer
+└── lib/            # alphabetLandmarkFeatures.js, onnxAlphabetLandmark.js, recognitionPolicy.js,
+                    # swipeDeleteDetector.js, oneEuroLandmarks.js, handClassifier.js, data.js, analyticsData.js
 ```

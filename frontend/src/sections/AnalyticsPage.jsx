@@ -121,7 +121,7 @@ export default function AnalyticsPage() {
     online: false,
     engine: null,
     labelsCount: null,
-    windowSize: 12,
+    windowSize: 1,
     error: null,
   });
 
@@ -138,8 +138,8 @@ export default function AnalyticsPage() {
               loading: false,
               online: true,
               engine: data.data.engine || 'tensorflow',
-              labelsCount: Array.isArray(data.data.labels) ? data.data.labels.length : 26,
-              windowSize: data.data.window_size || 12,
+              labelsCount: Array.isArray(data.data.labels) ? data.data.labels.length : (data.data.labelCount || 28),
+              windowSize: data.data.windowSize ?? data.data.window_size ?? 1,
               error: null,
             });
           } else {
@@ -148,7 +148,7 @@ export default function AnalyticsPage() {
               online: false,
               engine: null,
               labelsCount: null,
-              windowSize: 12,
+              windowSize: 1,
               error: data?.error?.message || 'Model service offline',
             });
           }
@@ -160,7 +160,7 @@ export default function AnalyticsPage() {
             online: false,
             engine: null,
             labelsCount: null,
-            windowSize: 12,
+            windowSize: 1,
             error: 'Model service offline',
           });
         }
@@ -221,7 +221,7 @@ export default function AnalyticsPage() {
                 Analyst Dashboard
               </h1>
               <p className="mt-1 text-sm text-[var(--text-sub)]">
-                Real-time session diagnostics and verified offline benchmark performance.
+                Real-time browser session telemetry (active 28-class 90D model) and historical prototype validation reference.
               </p>
             </div>
 
@@ -724,14 +724,14 @@ export default function AnalyticsPage() {
             <div className="flex items-center justify-between pb-3 border-b border-[var(--border-card)]">
               <div>
                 <h2 className="font-display text-base font-bold text-[var(--text-main)]">
-                  Offline Validation
+                  Historical Prototype Validation
                 </h2>
                 <p className="text-xs text-[var(--text-sub)] mt-0.5">
-                  Held-out benchmark metrics across {offlineReport.samplesCount} still frames.
+                  Archived 27-class prototype (A–Z + synthetic HELLO) across {offlineReport.samplesCount} still frames — not the active 28-class 90D ONNX model.
                 </p>
               </div>
               <span className="text-[10px] font-mono uppercase text-[var(--accent-blue)] bg-[var(--accent-blue)]/10 px-2 py-0.5 rounded border border-[var(--accent-blue)]/20">
-                Offline validation
+                Historical prototype
               </span>
             </div>
 
@@ -887,16 +887,16 @@ export default function AnalyticsPage() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--border-card)]">
             <div>
               <h2 className="font-display text-base font-bold text-[var(--text-main)]">
-                All Supported Classes ({offlineReport.classesCount})
+                Historical Prototype Classes ({offlineReport.classesCount})
               </h2>
               <p className="text-xs text-[var(--text-sub)] mt-0.5">
-                Held-out benchmark accuracy bands. Select any tile to inspect sample counts.
+                Archived 27-class prototype bands (A–Z + synthetic HELLO). Active browser model runs 28 classes (A–Z, DEL, SPACE).
               </p>
             </div>
 
             <div className="flex items-center gap-2 self-start sm:self-center">
               <span className="text-[10px] font-mono uppercase text-[var(--accent-blue)] bg-[var(--accent-blue)]/10 px-2 py-0.5 rounded border border-[var(--accent-blue)]/20">
-                Offline validation
+                Historical prototype
               </span>
             </div>
           </div>
@@ -1136,21 +1136,21 @@ export default function AnalyticsPage() {
             <div className="p-3 rounded-xl border border-[var(--border-card)] bg-[var(--bg-main)]">
               <span className="text-[var(--text-sub)] block">Label Count</span>
               <span className="text-sm font-bold text-[var(--text-main)] mt-1 block">
-                {modelStatus.online ? `${modelStatus.labelsCount} alphabet classes` : 'Model service offline'}
+                {modelStatus.online ? `${modelStatus.labelsCount} classes (A–Z, DEL, SPACE)` : 'Browser ONNX: 28 classes'}
               </span>
             </div>
 
             <div className="p-3 rounded-xl border border-[var(--border-card)] bg-[var(--bg-main)]">
-              <span className="text-[var(--text-sub)] block">Temporal Window Size</span>
+              <span className="text-[var(--text-sub)] block">Input Window Mode</span>
               <span className="text-sm font-bold text-[var(--text-main)] mt-1 block">
-                12 frames
+                {modelStatus.windowSize > 1 ? `${modelStatus.windowSize} frames` : 'Single-frame (90D)'}
               </span>
             </div>
 
             <div className="p-3 rounded-xl border border-[var(--border-card)] bg-[var(--bg-main)]">
               <span className="text-[var(--text-sub)] block">Vocabulary Status</span>
               <span className="text-sm font-bold text-amber-400 mt-1 block">
-                Words: not yet trained
+                Alphabet &amp; Control Only (Words inactive)
               </span>
             </div>
           </div>

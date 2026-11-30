@@ -1,65 +1,35 @@
 # Changelog
 
-This file records the sign-recognition work in this repository. Dates refer to
-the local project date.
+This file records the sign-recognition engineering history and current state of this repository. Dates refer to local project dates.
 
-## 2026-08-30 — Baseline audit (before remediation)
+---
 
-### Recognition limitations found
+## Current Restored State (Option B Baseline & Repository Remediation)
 
-- The browser live demo detected hands with MediaPipe but classified poses with
-  a nine-rule geometry classifier; it did not call the server LSTM.
-- The demo could therefore emit only `A`, `B`, `D`, `L`, `O`, `V`, `U`, `3`,
-  and `4`, while the UI claimed alphabet and word recognition.
-- Several rule labels were not valid ASL mappings, including thumbs-up being
-  emitted as `U` and an open thumb being treated as `B`.
-- The shipped sequence model has 27 labels (`A`–`Z` and synthetic `HELLO`),
-  not the 41 classes claimed in the frontend.
-- The training extractor converts each still image into twelve repeated frames.
-  It cannot validate or learn motion signs (for example J/Z) or real word
-  signs; no independent signer/video evaluation set is supplied in this repo.
+- **Active recognition scope:** Single-hand static ASL Alphabet + control-sign pipeline (**28 classes: `A–Z`, `DEL`, `SPACE`**) powered client-side in the browser by MediaPipe `HandLandmarker` (`numHands: 1`), 90D geometric feature extraction (`alphabetLandmarkFeatures.js`), and `onnxruntime-web` WASM (`alphabet_landmark_model.onnx`).
+- **Removed experimental extensions:** Removed all WLASL word-recognition model artifacts (`wlasl100_gru_25class.onnx`), dual-hand word buffering, `PoseLandmarker` integration, animated word dictionary assets, and the 3-mode `"Live Dual-Engine Recognition"` UI, restoring the pre-WLASL single-Alphabet `"Live Recognition"` interface in `frontend/src/sections/LiveDemo.jsx` and `HandOverlay.jsx`.
+- **Repository remediation (Phases 1–2):**
+  - **Phase 1:** Removed `project-report/` and `scratch/` from Git tracking (`git rm -r --cached`) and ignored `project-report/` alongside `scratch/` in `.gitignore`, preserving all local files.
+  - **Phase 2:** Updated `backend/ai-service/scripts/smoke_test.py` to use self-contained `21×3` reference landmark fixtures (`A`, `B`, `D`) instead of gitignored `data/asl_X.npy` / `asl_y.npy`, enabling the 25-check FastAPI smoke suite to pass in CI without local training datasets.
 
-### Live-output defects found
+---
 
-- A character was committed after only three render frames.
-- The same character could not be entered twice in a word because a neutral
-  pose did not re-arm the transcription state.
-- The first MediaPipe hand was always used, so two hands could make output
-  jump as detector ordering changed.
-- Stale gesture/confidence values remained visible after tracking was lost.
-- Canvas hand-label chips could overlap when hands were close together.
-- Simulated fallback output was presented like genuine recognition.
+## Pre-WLASL Alphabet & Backend Hardening (Preserved Milestones)
 
-### Claims needing correction
+- **Browser 90D ONNX Primary Inference & Server LSTM Archival:**
+  - Replaced live server `/predict-sequence` inference calls with client-side 90D ONNX Runtime Web inference (`alphabet_landmark_model.onnx`), leaving backend health probing asynchronous and informational only.
+  - Archived the early 27-class sequence LSTM prototype (`signspeak_toy.keras`) under `backend/ai-service/models/archive/` and updated FastAPI (`model_loader.py`, `config.py`, `feature_extractor.py`) to explicitly load `alphabet_landmark_model.keras` (90D frame model) with `RuleEngine` fallback.
+  - Added 1-Euro landmark smoothing (`oneEuroLandmarks.js`), confidence (`>= 0.65`) and top-2 margin (`>= 0.15`) gates, finger/wrist transition suppression (`recognitionPolicy.js`), and Developer Diagnostics HUD telemetry.
+- **Expansion to 28 Classes (`A–Z + DEL + SPACE`) & Real-Time Left-Swipe Delete:**
+  - Expanded the 90D Alphabet model and label maps to 28 classes (`A–Z`, `DEL`, `SPACE`) with DEL orientation augmentation and `M`/`N` disambiguation samples.
+  - Integrated `SwipeDeleteDetector` (`frontend/src/lib/swipeDeleteDetector.js`) for horizontal leftward-swipe character deletion while suppressing static `DEL` pose commits to prevent accidental deletions.
 
-- The frontend contained static, unverified values for accuracy, precision,
-  recall, F1, class count, samples, and word-sign training.
+---
 
-## 2026-08-30 — Remediation
+## Historical — 2026-08-30 — Server-LSTM Remediation (Superseded)
 
-- Replaced browser geometry-rule classification with 12-frame requests to the
-  gateway's TensorFlow sequence-model endpoint. The live UI now refuses to
-  create text when the model is not loaded, unavailable, or uncertain.
-- Added the Vite development proxy for the gateway API.
-- Raised MediaPipe detector/tracker thresholds and selected one hand by its
-  continuing wrist position instead of trusting the detector's array order.
-- Added confidence, temporal-stability, neutral-pose, and request-order gates.
-  A sign requires four matching predictions; a repeated letter requires a
-  neutral pose; only one request is active at a time.
-- Removed the simulated-recognition fallback and stale prediction display.
-- Changed committed output into wrapping word chips so it cannot truncate or
-  visually overlap previous words.
-- Added collision avoidance for hand-label chips in the canvas overlay.
-- Accuracy claims remain historical/unverified until an independently held-out
-  real-video, signer-separated evaluation is added; they are not used by the
-  live recognition path.
-- Replaced unsupported frontend performance figures and training claims with
-  the actual bundled-label count and an explicit pending-evaluation status.
-- Updated hero, workflow, and README copy so it describes the actual
-  MediaPipe-to-server-model flow and does not present simulated recognition or
-  unmeasured accuracy as a production capability.
-- Made TensorFlow CPU a required AI-service dependency so the shipped Keras
-  sequence model is loaded in normal deployments instead of silently falling
-  back to geometry rules.
-- Forwarded the sequence-voting strategy through the gateway and reject NaN,
-  infinity, and non-numeric landmarks at the AI-service boundary.
+- Replaced the original 9-rule browser geometry classifier (`A`, `B`, `D`, `L`, `O`, `V`, `U`, `3`, `4`) with 12-frame requests to the gateway's server TensorFlow sequence-model endpoint (`signspeak_toy.keras`, 27 labels), added the Vite dev proxy, stability/neutral-pose gates, wrapping output chips, label collision avoidance, and NaN/Inf input validation. *(Browser live inference was later migrated to client-side 90D ONNX Runtime Web, and `signspeak_toy.keras` was archived.)*
+
+## Historical — 2026-08-30 — Initial Baseline Audit (Superseded)
+
+- Documented limitations of the initial prototype: nine-rule browser classification decoupled from the 27-label toy LSTM (`A–Z` + synthetic `HELLO`), rapid 3-frame commits without neutral re-arming, stale UI prediction display after tracking loss, overlapping overlay chips, and unverified static frontend metrics.

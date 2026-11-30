@@ -26,9 +26,6 @@
           }
         } catch (e) {}
       })();
-      window.__bootErrors = [];
-      window.addEventListener('error', e => window.__bootErrors.push((e.message || '?') + ' @ ' + e.filename + ':' + e.lineno + ' | ' + (e.error && e.error.stack || '')));
-      window.addEventListener('unhandledrejection', e => window.__bootErrors.push('REJ: ' + String(e.reason)));
     </script>
   </head>
   <body>

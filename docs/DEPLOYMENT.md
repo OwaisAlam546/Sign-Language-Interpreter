@@ -23,8 +23,8 @@ HTTPS, Atlas for data, GitHub Actions for CI/CD.
                           └────────┬─────────┘     │  analytics)      │
                                    │ HTTP :8000    └──────────────────┘
                           ┌────────▼─────────┐
-                          │  FastAPI ai     │  TensorFlow LSTM
-                          │  (1 process)     │  mediapipe + TTS
+                          │  FastAPI ai     │  Keras 90D Alphabet (28-class)
+                          │  (1 process)     │  rule fallback + TTS
                           └──────────────────┘
 ```
 
@@ -153,7 +153,7 @@ docker compose ps                # all healthy
 - `ai` has a `HEALTHCHECK`; `gateway` waits for it via
   `depends_on: condition: service_healthy` — no race on first boot.
 - Model updates without rebuild: the `ai_models` volume is mounted at
-  `/app/models`; drop a new `signspeak_toy.keras` and restart `ai`.
+  `/app/models`; update `alphabet_landmark_model.keras` (or `AI_MODEL_NAME`) and restart `ai`.
 - The TF image is ~2 GB — build once, push to a registry, pull on
   the server.
 

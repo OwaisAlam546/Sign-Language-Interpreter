@@ -153,8 +153,8 @@ export default function Hero() {
             className="glass-card mt-6 sm:mt-7 w-full max-w-xl rounded-2xl sm:rounded-3xl border border-white/12 bg-slate-950/90 p-3 sm:p-4 backdrop-blur-2xl shadow-[0_20px_50px_rgba(0,0,0,0.65)]">
             <div className="grid grid-cols-2 gap-y-4 sm:grid-cols-4 sm:gap-y-0">
               <Stat value="—" label="Accuracy Pending" hasDividerSm={true} hasDividerMobile={true} />
-              <Stat value={27} isCounter={true} label="Bundled Labels" hasDividerSm={true} hasDividerMobile={false} />
-              <Stat value={12} isCounter={true} unit="Frames" label="Model Window" hasDividerSm={true} hasDividerMobile={true} />
+              <Stat value={28} isCounter={true} label="Bundled Classes" hasDividerSm={true} hasDividerMobile={false} />
+              <Stat value={90} isCounter={true} unit="Features" label="Landmark Vector" hasDividerSm={true} hasDividerMobile={true} />
               <Stat value="Live" label="Camera Tracking" hasDividerSm={false} hasDividerMobile={false} />
             </div>
           </motion.div>
@@ -202,15 +202,13 @@ export default function Hero() {
                   </div>
                 </div>
                 <div className="text-right">
-                  <div className="font-mono text-[9px] uppercase tracking-[0.2em] text-slate-400">Confidence</div>
+                  <div className="font-mono text-[9px] uppercase tracking-[0.2em] text-slate-400">Preview</div>
                   <div className="font-mono text-base font-semibold text-cyan-300">
-                    <motion.span key={letter} initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-                      {(96 + ((letter.charCodeAt(0) * 7) % 30) / 10).toFixed(1)}%
-                    </motion.span>
+                    90D ONNX
                   </div>
                 </div>
                 <span className="rounded-full bg-cyan-400/15 px-2.5 py-0.5 font-mono text-[9px] text-cyan-300 border border-cyan-400/35 font-medium">
-                  30 FPS
+                  28 Classes
                 </span>
               </div>
 
@@ -238,12 +236,12 @@ export default function Hero() {
 
             {/* floating mini-cards */}
             <div className="glass-frosted glass-interactive absolute -left-6 top-8 hidden animate-float rounded-xl px-3 py-2 lg:block shadow-xl" aria-hidden="true">
-              <div className="font-mono text-[8px] uppercase tracking-widest text-slate-400">Latency</div>
-              <div className="font-display text-lg font-semibold text-white">45<span className="ml-1 text-xs text-cyan-300">ms</span></div>
+              <div className="font-mono text-[8px] uppercase tracking-widest text-slate-400">Features</div>
+              <div className="font-display text-lg font-semibold text-white">90<span className="ml-1 text-xs text-cyan-300">D</span></div>
             </div>
             <div className="glass-frosted glass-interactive absolute -right-4 bottom-20 hidden animate-float rounded-xl px-3 py-2 lg:block shadow-xl [animation-delay:-3s]" aria-hidden="true">
-              <div className="font-mono text-[8px] uppercase tracking-widest text-slate-400">Precision</div>
-              <div className="font-display text-lg font-semibold grad-text">98.4%</div>
+              <div className="font-mono text-[8px] uppercase tracking-widest text-slate-400">Vocabulary</div>
+              <div className="font-display text-lg font-semibold grad-text">28 Classes</div>
             </div>
           </motion.div>
         </motion.div>

@@ -2,7 +2,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { FiCamera, FiRepeat, FiSliders, FiX } from 'react-icons/fi';
-import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
 import HandOverlay from '../components/HandOverlay.jsx';
 import SectionHeading from '../components/SectionHeading.jsx';
 import Reveal from '../components/Reveal.jsx';
@@ -21,11 +20,24 @@ import {
 import { OneEuroLandmarkFilter } from '../lib/oneEuroLandmarks.js';
 import { inferAlphabetLandmark, loadLandmarkSession } from '../lib/onnxAlphabetLandmark.js';
 import { SwipeDeleteDetector } from '../lib/swipeDeleteDetector.js';
-import { extractWordFeatures, WordSequenceBuffer } from '../lib/wordLandmarkFeatures.js';
-import { inferWordSequence, loadWordSession, loadWordLabels, DEFAULT_WORD_THRESHOLDS } from '../lib/onnxWordRecognizer.js';
 
 const WASM_URL = '/models/mediapipe';
 const MODEL_URL = '/models/mediapipe/hand_landmarker.task';
+
+let visionTasksPromise;
+async function createHandLandmarker() {
+  visionTasksPromise ||= import('@mediapipe/tasks-vision');
+  const { FilesetResolver, HandLandmarker } = await visionTasksPromise;
+  const vision = await FilesetResolver.forVisionTasks(WASM_URL);
+  return HandLandmarker.createFromOptions(vision, {
+    baseOptions: { modelAssetPath: MODEL_URL },
+    runningMode: 'VIDEO',
+    numHands: 1,
+    minHandDetectionConfidence: 0.5,
+    minHandPresenceConfidence: 0.5,
+    minTrackingConfidence: 0.5,
+  });
+}
 const API_BASE = import.meta.env.VITE_AI_API_BASE || '/api/v1/ai';
 const STATUS_TIMEOUT_MS = 2500;
 const WINDOW = 12, SAMPLE_MS = 66, DETECT_INTERVAL_MS = 66, MIN_CONFIDENCE = 0.78, STABLE_PREDICTIONS = 5, NEUTRAL_PREDICTIONS = 3, WORD_PAUSE_MS = 1200;
@@ -106,22 +118,7 @@ export default function LiveDemo() {
   const fileInputRef = useRef(null);
   const lastDetectRef = useRef(0);
   const handsRef = useRef(0);
-  const frameIdRef = useRef(0);
-  // Dedicated landmark filters per hand to eliminate cross-talk and velocity explosions
-  const landmarkFiltersRef = useRef({
-    Left: new OneEuroLandmarkFilter(),
-    Right: new OneEuroLandmarkFilter(),
-  });
-  const lastHandsInfoRef = useRef({ left: false, right: false, pose: false, leftConf: 0, rightConf: 0, rawCount: 0 });
-
-  // Word sequence stability & commitment state machine
-  const wordStabilityRef = useRef({
-    candidate: '',
-    count: 0,
-    armed: true,
-    lastCommitted: '',
-    lastCommitTime: 0,
-  });
+  const landmarkFilterRef = useRef(new OneEuroLandmarkFilter());
 
   const framesRef = useRef([]);
   const secFramesRef = useRef([]);
@@ -145,23 +142,6 @@ export default function LiveDemo() {
   const swipeDetectorRef = useRef(new SwipeDeleteDetector());
   const swipeSuppressionRef = useRef(0);
 
-  // Operating Mode: 'alphabet' | 'words' | 'hybrid'
-  const [mode, setMode] = useState('alphabet');
-  const modeRef = useRef('alphabet');
-  useEffect(() => { modeRef.current = mode; }, [mode]);
-
-  // Top-3 Interactive Suggestions
-  const [topSuggestions, setTopSuggestions] = useState([]);
-
-  // Word Recognizer State & Sequence Buffer
-  const wordBufferRef = useRef(new WordSequenceBuffer(16));
-  const wordSampleCounterRef = useRef(0);
-  const lastCommittedWordRef = useRef('');
-  const lastWordCommitTimeRef = useRef(0);
-  const alphabetLockoutUntilRef = useRef(0);
-  const poseLandmarkerRef = useRef(null);
-  const wordModelLoadedRef = useRef(false);
-
   const [run, setRun] = useState(false);
   const [camOn, setCamOn] = useState(false);
   const [camError, setCamError] = useState(false);
@@ -181,8 +161,6 @@ export default function LiveDemo() {
   const [diagInfo, setDiagInfo] = useState({
     engine: 'ONNX Runtime Web (WASM)',
     modelName: 'alphabet_landmark_model.onnx',
-    activeMode: 'Alphabet (A–Z)',
-    frameId: 0,
     topLetter: '–',
     confidence: 0,
     top2Conf: 0,
@@ -197,21 +175,6 @@ export default function LiveDemo() {
     top5: [],
     landmarkQuality: 'No Hand Detected',
     fingerMotion: 0,
-    wordBufferFrames: 0,
-    validHandFrames: 0,
-    motionEnergy: 0,
-    handsCount: 0,
-    rawDetectorCount: 0,
-    leftHandDetected: false,
-    rightHandDetected: false,
-    leftHandConf: 0,
-    rightHandConf: 0,
-    poseDetected: false,
-    tensorShape: '[1, 16, 147]',
-    latencyMs: 0,
-    isArmed: true,
-    lastCommittedWord: '–',
-    timeSinceCommitMs: null,
     swipeInfo: {
       status: 'IDLE',
       wristPosition: { x: 0, y: 0, userX: 0 },
@@ -294,14 +257,8 @@ export default function LiveDemo() {
       setDiagInfo((prev) => ({
         ...prev,
         state: 'Standby',
-        rejectionReason: 'No Hand Detected (Inference & Commit Blocked)',
+        rejectionReason: 'No Hand Detected',
         landmarkQuality: 'No Hand in View',
-        handsCount: 0,
-        rawDetectorCount: 0,
-        leftHandDetected: false,
-        rightHandDetected: false,
-        poseDetected: false,
-        isAccepted: false,
         swipeInfo: swipeDetectorRef.current?.getDiagnostics(),
       }));
     }
@@ -551,18 +508,9 @@ export default function LiveDemo() {
       const stableCount = stateRef.current.count;
       const isAccepted = Boolean(result?.isAccepted && !isMoving);
 
-      if (result?.top5?.length) {
-        setTopSuggestions(result.top5.slice(0, 3).map((item) => ({
-          label: item.label,
-          score: item.score,
-          isAccepted: Boolean(result.isAccepted && item.label === result.gesture),
-        })));
-      }
-
       setDiagInfo({
         engine: result?.source === 'onnx-90d' ? 'ONNX Runtime Web (WASM)' : (result?.source || 'Standby'),
         modelName: result?.source === 'onnx-90d' ? 'alphabet_landmark_model.onnx' : (result ? 'Fallback Classifier' : 'alphabet_landmark_model.onnx'),
-        activeMode: 'Alphabet (A–Z)',
         topLetter: topCand,
         confidence: candConf,
         top2Conf,
@@ -577,14 +525,6 @@ export default function LiveDemo() {
         top5: result?.top5 || [],
         landmarkQuality: `OK (Hand: ${isLeftHand ? 'Left' : 'Right'})`,
         fingerMotion: motion.fingerMotion,
-        wordBufferFrames: 0,
-        motionEnergy: 0,
-        handsCount: handsRef.current || 1,
-        leftHandDetected: lastHandsInfoRef.current.left,
-        rightHandDetected: lastHandsInfoRef.current.right,
-        poseDetected: lastHandsInfoRef.current.pose,
-        tensorShape: '[1, 90]',
-        latencyMs,
         swipeInfo: swipeDetectorRef.current?.getDiagnostics(),
       });
 
@@ -636,403 +576,6 @@ export default function LiveDemo() {
     }
   };
 
-  /**
-   * Mode 2: Word-Only Sequence Prediction using wlasl100_gru_25class.onnx
-   * Implements strict multi-gate commitment protection:
-   *   1. Hand Presence: >= 10 of 16 frames must contain tracked hands
-   *   2. Motion Energy: >= 0.012 to prevent static/resting hand false positives
-   *   3. Thresholds: Confidence >= 0.72 and Margin >= 0.18
-   *   4. Stability Streak: Must hold candidate for >= 2 consecutive evaluations
-   *   5. Re-Arm State Machine: Prevents repeated commits of the same held sign
-   */
-  const predictWords = async (buffer, version, now) => {
-    if (busyRef.current) return;
-    if (now < swipeSuppressionRef.current) return;
-
-    if (!buffer.isFull()) {
-      setStatusMessage(`Buffering sign motion (${buffer.length}/16 frames)…`);
-      setRecognitionState('transitioning');
-      setDiagInfo((prev) => ({
-        ...prev,
-        frameId: frameIdRef.current,
-        handsCount: handsRef.current,
-        rawDetectorCount: lastHandsInfoRef.current.rawCount,
-        leftHandDetected: lastHandsInfoRef.current.left,
-        rightHandDetected: lastHandsInfoRef.current.right,
-        poseDetected: lastHandsInfoRef.current.pose,
-        wordBufferFrames: buffer.length,
-        validHandFrames: buffer.getValidHandFramesCount(),
-        motionEnergy: buffer.getMotionEnergy(),
-        state: `Buffering (${buffer.length}/16)`,
-        rejectionReason: `Filling Sequence Buffer (${buffer.length}/16 frames)`,
-        isAccepted: false,
-      }));
-      return;
-    }
-
-    // 1. Hand Presence Gate: At least 10 of the 16 frames must contain actual hand detections
-    const validHandFrames = buffer.getValidHandFramesCount();
-    if (validHandFrames < 10) {
-      setStatusMessage('Awaiting sign motion (Incomplete hand tracking in buffer)');
-      setRecognitionState('uncertain');
-      setDiagInfo((prev) => ({
-        ...prev,
-        frameId: frameIdRef.current,
-        handsCount: handsRef.current,
-        rawDetectorCount: lastHandsInfoRef.current.rawCount,
-        leftHandDetected: lastHandsInfoRef.current.left,
-        rightHandDetected: lastHandsInfoRef.current.right,
-        poseDetected: lastHandsInfoRef.current.pose,
-        state: 'Incomplete Sequence',
-        rejectionReason: `Insufficient Hand Presence (${validHandFrames}/16 < 10 frames)`,
-        validHandFrames,
-        wordBufferFrames: buffer.length,
-        isAccepted: false,
-      }));
-      return;
-    }
-
-    // 2. Motion Energy Gate: Hands must be actively performing a sign, not stationary/resting
-    const motionEnergy = buffer.getMotionEnergy();
-    const isStationary = motionEnergy < 0.012;
-    if (isStationary) {
-      // Re-arm when hands have settled to rest for >= 600ms
-      if (!wordStabilityRef.current.armed && now - wordStabilityRef.current.lastCommitTime > 600) {
-        wordStabilityRef.current.armed = true;
-      }
-      setStatusMessage('Hands at rest · Awaiting signing motion');
-      setRecognitionState('standby');
-      setDiagInfo((prev) => ({
-        ...prev,
-        frameId: frameIdRef.current,
-        handsCount: handsRef.current,
-        rawDetectorCount: lastHandsInfoRef.current.rawCount,
-        leftHandDetected: lastHandsInfoRef.current.left,
-        rightHandDetected: lastHandsInfoRef.current.right,
-        poseDetected: lastHandsInfoRef.current.pose,
-        state: 'Stationary Hands',
-        rejectionReason: `Stationary Hands (Motion ${motionEnergy.toFixed(4)} < 0.012)`,
-        validHandFrames,
-        motionEnergy,
-        wordBufferFrames: buffer.length,
-        isAccepted: false,
-        isArmed: wordStabilityRef.current.armed,
-      }));
-      return;
-    }
-
-    // Evaluate on a 4-frame stride (~264 ms cadence)
-    if (wordSampleCounterRef.current % 4 !== 0) {
-      setDiagInfo((prev) => ({
-        ...prev,
-        frameId: frameIdRef.current,
-        handsCount: handsRef.current,
-        rawDetectorCount: lastHandsInfoRef.current.rawCount,
-        leftHandDetected: lastHandsInfoRef.current.left,
-        rightHandDetected: lastHandsInfoRef.current.right,
-        poseDetected: lastHandsInfoRef.current.pose,
-        wordBufferFrames: buffer.length,
-        validHandFrames,
-        motionEnergy,
-      }));
-      return;
-    }
-
-    busyRef.current = true;
-    try {
-      const wordRes = await inferWordSequence(buffer.getTensorData(), {
-        minConfidence: 0.72,
-        minMargin: 0.18,
-      });
-      if (version !== versionRef.current) return;
-
-      const topCand = wordRes.topWord;
-      const candConf = wordRes.confidence;
-      const candMargin = wordRes.margin;
-      const meetsThresholds = wordRes.isAccepted;
-
-      setLatency(`${Math.round(wordRes.latencyMs || 0)}ms`);
-      setConf(candConf);
-
-      // Update Top-3 Suggestions Strip
-      setTopSuggestions(wordRes.top3.map((item) => ({
-        label: item.label,
-        score: item.score,
-        isAccepted: item.score >= 0.72 && candMargin >= 0.18,
-      })));
-
-      // Stability Streak Logic
-      const stability = wordStabilityRef.current;
-      if (meetsThresholds) {
-        if (topCand === stability.candidate) {
-          stability.count += 1;
-        } else {
-          stability.candidate = topCand;
-          stability.count = 1;
-        }
-      } else {
-        stability.count = Math.max(0, stability.count - 1);
-        if (stability.count === 0 && !stability.armed && now - stability.lastCommitTime > 600) {
-          stability.armed = true;
-        }
-      }
-
-      const isStable = stability.count >= 2;
-      const isArmed = stability.armed;
-      const canCommit = meetsThresholds && isStable && isArmed;
-
-      let subState = 'Evaluating Sequence';
-      let rejectionReason = 'None (Accepted)';
-
-      if (!meetsThresholds) {
-        subState = 'Uncertain';
-        rejectionReason = candConf < 0.72
-          ? `Low Confidence (${(candConf * 100).toFixed(1)}% < 72%)`
-          : `Ambiguous Margin (${(candMargin * 100).toFixed(1)}% < 18%)`;
-      } else if (!isStable) {
-        subState = 'Stabilizing';
-        rejectionReason = `Awaiting Stability Streak (${stability.count}/2 evaluations)`;
-      } else if (!isArmed) {
-        subState = 'Holding (Awaiting Release)';
-        rejectionReason = `Disarmed · Release sign before re-signing ${stability.lastCommitted}`;
-      }
-
-      setDiagInfo((prev) => ({
-        ...prev,
-        engine: 'ONNX Runtime Web (WASM)',
-        modelName: 'wlasl100_gru_25class.onnx',
-        activeMode: 'Words (WLASL25)',
-        frameId: frameIdRef.current,
-        topLetter: topCand,
-        confidence: candConf,
-        top2Conf: wordRes.top5[1]?.score || 0,
-        margin: candMargin,
-        delProb: 0,
-        mProb: 0,
-        nProb: 0,
-        stableCount: stability.count,
-        isAccepted: canCommit,
-        state: canCommit ? 'Committed' : subState,
-        rejectionReason,
-        top5: wordRes.top5,
-        landmarkQuality: `Dual-Hand Tracking (${handsRef.current} hand${handsRef.current === 1 ? '' : 's'})`,
-        fingerMotion: motionEnergy,
-        wordBufferFrames: buffer.length,
-        validHandFrames,
-        motionEnergy,
-        handsCount: handsRef.current,
-        rawDetectorCount: lastHandsInfoRef.current.rawCount,
-        leftHandDetected: lastHandsInfoRef.current.left,
-        rightHandDetected: lastHandsInfoRef.current.right,
-        leftHandConf: lastHandsInfoRef.current.leftConf,
-        rightHandConf: lastHandsInfoRef.current.rightConf,
-        poseDetected: lastHandsInfoRef.current.pose,
-        tensorShape: '[1, 16, 147]',
-        latencyMs: wordRes.latencyMs,
-        isArmed,
-        lastCommittedWord: stability.lastCommitted || '–',
-        timeSinceCommitMs: stability.lastCommitTime ? Math.round(now - stability.lastCommitTime) : null,
-        swipeInfo: swipeDetectorRef.current?.getDiagnostics(),
-      }));
-
-      if (canCommit) {
-        stability.armed = false; // Disarm until hands release or return to rest
-        stability.lastCommitted = topCand;
-        stability.lastCommitTime = now;
-        stability.count = 0;
-        alphabetLockoutUntilRef.current = now + DEFAULT_WORD_THRESHOLDS.LOCKOUT_MS;
-
-        // Auto word spacing: commit discrete word to words array
-        setWords((prev) => [...prev, topCand]);
-        speak(topCand);
-        setSpeaking(true);
-        setTimeout(() => setSpeaking(false), 1200);
-
-        setGesture(topCand);
-        setRecognitionState('committed');
-        setStatusMessage(`Recognized word: ${topCand}`);
-
-        logSessionPrediction({
-          label: topCand,
-          confidence: candConf,
-          latencyMs: wordRes.latencyMs,
-          handsCount: handsRef.current || 1,
-          status: 'committed',
-        });
-
-        // Reset buffer after commitment so next sign starts from a clean baseline
-        buffer.reset();
-      } else if (meetsThresholds) {
-        setGesture(topCand);
-        setRecognitionState('transitioning');
-        setStatusMessage(`Confirming word: ${topCand} (${(candConf * 100).toFixed(0)}%)…`);
-      } else {
-        setGesture(topCand);
-        setRecognitionState('uncertain');
-        setStatusMessage(`Word candidate: ${topCand} (${(candConf * 100).toFixed(0)}%)`);
-      }
-    } catch (err) {
-      console.warn('Word sequence evaluation error:', err);
-    } finally {
-      busyRef.current = false;
-    }
-  };
-
-  /**
-   * Mode 3: Intelligent Hybrid Arbitration (Motion Energy Gating + Lockout Window)
-   */
-  const predictHybrid = async (frames, secondaryFrames, buffer, version, now, frameTimes) => {
-    if (busyRef.current) return;
-    if (now < swipeSuppressionRef.current) return;
-
-    // 1. Commitment Lockout Window: 750 ms silence after a word commitment
-    const isLockedOut = now < alphabetLockoutUntilRef.current;
-
-    // 2. Motion Energy Arbitration
-    const motion = computeWindowMotion(frames);
-    const motionEnergy = buffer.getMotionEnergy();
-    const isDynamicMotion = motion.isMoving || motionEnergy > 0.035;
-
-    if (isDynamicMotion || isLockedOut) {
-      // Dynamic hand movement: route to Word Sequence Engine
-      if (!isLockedOut && buffer.isFull() && wordSampleCounterRef.current % 4 === 0) {
-        busyRef.current = true;
-        try {
-          const wordRes = await inferWordSequence(buffer.getTensorData(), {
-            minConfidence: 0.70, // Stricter threshold for hybrid arbitration
-            minMargin: 0.20,
-          });
-          if (version !== versionRef.current) return;
-
-          const topCand = wordRes.topWord;
-          const candConf = wordRes.confidence;
-          const candMargin = wordRes.margin;
-          const isAccepted = wordRes.isAccepted;
-
-          setLatency(`${Math.round(wordRes.latencyMs || 0)}ms`);
-          setConf(candConf);
-
-          setTopSuggestions(wordRes.top3.map((item) => ({
-            label: item.label,
-            score: item.score,
-            isAccepted: item.score >= 0.70 && candMargin >= 0.20,
-          })));
-
-          setDiagInfo((prev) => ({
-            ...prev,
-            engine: 'Hybrid Arbiter -> Word GRU',
-            modelName: 'wlasl100_gru_25class.onnx',
-            activeMode: 'Hybrid (Dynamic Word)',
-            topLetter: topCand,
-            confidence: candConf,
-            top2Conf: wordRes.top5[1]?.score || 0,
-            margin: candMargin,
-            delProb: 0,
-            mProb: 0,
-            nProb: 0,
-            stableCount: buffer.length,
-            isAccepted,
-            state: isAccepted ? 'Committed (Word)' : 'Dynamic Motion (Evaluating Word)',
-            rejectionReason: isAccepted ? 'None (Accepted)' : 'Hybrid Dynamic Motion Gate',
-            top5: wordRes.top5,
-            landmarkQuality: `Dual-Hand Tracking (${handsRef.current} hand${handsRef.current === 1 ? '' : 's'})`,
-            fingerMotion: motionEnergy,
-            wordBufferFrames: buffer.length,
-            motionEnergy,
-            swipeInfo: swipeDetectorRef.current?.getDiagnostics(),
-          }));
-
-          if (isAccepted) {
-            const isDuplicate = topCand === lastCommittedWordRef.current;
-            const inCooldown = now - lastWordCommitTimeRef.current < DEFAULT_WORD_THRESHOLDS.DUPLICATE_COOLDOWN_MS;
-
-            if (!isDuplicate || !inCooldown) {
-              lastCommittedWordRef.current = topCand;
-              lastWordCommitTimeRef.current = now;
-              alphabetLockoutUntilRef.current = now + DEFAULT_WORD_THRESHOLDS.LOCKOUT_MS;
-
-              // If characters were spelled, flush them first, then append word
-              if (recRef.current.trim()) {
-                const flushed = recRef.current.trim();
-                recRef.current = '';
-                setRec('');
-                setWords((prev) => [...prev, flushed, topCand]);
-              } else {
-                setWords((prev) => [...prev, topCand]);
-              }
-
-              speak(topCand);
-              setSpeaking(true);
-              setTimeout(() => setSpeaking(false), 1200);
-
-              setGesture(topCand);
-              setRecognitionState('committed');
-              setStatusMessage(`Hybrid: Committed word ${topCand}`);
-              buffer.reset();
-            }
-          }
-        } catch (err) {
-          console.warn('Hybrid word error:', err);
-        } finally {
-          busyRef.current = false;
-        }
-      } else {
-        setStatusMessage('Dynamic signing motion – Word Engine tracking…');
-        setRecognitionState('transitioning');
-      }
-    } else {
-      // 3. Static Posture: Route to Alphabet Fingerspelling Engine
-      await predict(frames, secondaryFrames, version, frameTimes);
-    }
-  };
-
-  /**
-   * Mode change handler with buffer clearance and lazy pre-warming
-   */
-  const handleModeChange = (newMode) => {
-    if (newMode === mode) return;
-    setMode(newMode);
-    clearIdle();
-    resetPrediction(true);
-    overlayRef.current?.draw([], 0);
-    wordBufferRef.current?.reset();
-    wordStabilityRef.current = { candidate: '', count: 0, armed: true, lastCommitted: '', lastCommitTime: 0 };
-    lastCommittedWordRef.current = '';
-    lastWordCommitTimeRef.current = 0;
-    alphabetLockoutUntilRef.current = 0;
-    setGesture('');
-    setTopSuggestions([]);
-
-    if (newMode === 'words' || newMode === 'hybrid') {
-      if (!wordModelLoadedRef.current) {
-        loadWordSession()
-          .then(() => { wordModelLoadedRef.current = true; })
-          .catch((err) => console.warn('Word model lazy preload:', err));
-        loadWordLabels().catch((err) => console.warn('Word labels lazy preload:', err));
-      }
-    }
-  };
-
-  /**
-   * Clicking a suggestion pill immediately inserts/commits that sign
-   */
-  const handleInsertSuggestion = (label) => {
-    if (!label || label === '–' || label === 'UNKNOWN') return;
-    clearIdle();
-    if (/^[A-Z]$/.test(label)) {
-      recRef.current += label;
-      setRec(recRef.current);
-      setStatusMessage(`Inserted letter: ${label}`);
-    } else {
-      setWords((prev) => [...prev, label]);
-      speak(label);
-      setSpeaking(true);
-      setTimeout(() => setSpeaking(false), 1200);
-      setStatusMessage(`Inserted word: ${label}`);
-      wordBufferRef.current?.reset();
-    }
-  };
-
   const stopRun = () => {
     if (demoTimerRef.current) clearInterval(demoTimerRef.current);
     demoTimerRef.current = null;
@@ -1061,11 +604,7 @@ export default function LiveDemo() {
     secFramesRef.current = [];
     frameTimesRef.current = [];
     localPredictionHistoryRef.current = [];
-    landmarkFiltersRef.current.Left.reset();
-    landmarkFiltersRef.current.Right.reset();
-    lastHandsInfoRef.current = { left: false, right: false, pose: false, leftConf: 0, rightConf: 0, rawCount: 0 };
-    wordStabilityRef.current = { candidate: '', count: 0, armed: true, lastCommitted: '', lastCommitTime: 0 };
-    overlayRef.current?.draw([], 0);
+    landmarkFilterRef.current.reset();
     swipeDetectorRef.current?.reset();
     swipeSuppressionRef.current = 0;
     primaryRef.current = null;
@@ -1087,17 +626,6 @@ export default function LiveDemo() {
       /* already closed */
     }
     landmarkerRef.current = null;
-    try {
-      poseLandmarkerRef.current?.close();
-    } catch {
-      /* already closed */
-    }
-    poseLandmarkerRef.current = null;
-    wordBufferRef.current?.reset();
-    lastCommittedWordRef.current = '';
-    lastWordCommitTimeRef.current = 0;
-    alphabetLockoutUntilRef.current = 0;
-    setTopSuggestions([]);
   };
 
   const startDemo = () => {
@@ -1108,42 +636,27 @@ export default function LiveDemo() {
     setServiceState('local');
     setOnnxStatus('ready');
     setServiceError('');
-    setHands(mode === 'words' ? 2 : 1);
+    setHands(1);
     setFps(30);
     setLatency('0ms');
-    const isWordMode = mode === 'words' || mode === 'hybrid';
-    const demoItems = isWordMode ? ['BOOK', 'FAMILY', 'HELP', 'YES', 'SCHOOL'] : ['A', 'B', 'C', 'L', 'O'];
+    const letters = ['A', 'B', 'C', 'L', 'O'];
     let index = 0;
     const show = () => {
-      const next = demoItems[index % demoItems.length];
+      const next = letters[index % letters.length];
       index += 1;
       setGesture(next);
-      setConf(0.98);
-      if (isWordMode) {
-        setWords((prev) => [...prev, next]);
-        setTopSuggestions([
-          { label: next, score: 0.98, isAccepted: true },
-          { label: 'WORK', score: 0.015, isAccepted: false },
-          { label: 'WANT', score: 0.005, isAccepted: false },
-        ]);
-      } else {
-        setRec(next);
-        setTopSuggestions([
-          { label: next, score: 0.98, isAccepted: true },
-          { label: 'M', score: 0.015, isAccepted: false },
-          { label: 'S', score: 0.005, isAccepted: false },
-        ]);
-      }
+      setConf(0.99);
+      setRec(next);
       logSessionPrediction({
         label: next,
-        confidence: 0.98,
+        confidence: 0.99,
         latencyMs: 12,
-        handsCount: isWordMode ? 2 : 1,
+        handsCount: 1,
         status: 'committed',
       });
     };
     show();
-    demoTimerRef.current = setInterval(show, 1800);
+    demoTimerRef.current = setInterval(show, 1600);
   };
 
   const startVideoTest = async (file) => {
@@ -1171,15 +684,7 @@ export default function LiveDemo() {
       });
       setVideoSize({ width: video.videoWidth || 640, height: video.videoHeight || 480 });
       await video.play();
-      const vision = await FilesetResolver.forVisionTasks(WASM_URL);
-      const landmarker = await HandLandmarker.createFromOptions(vision, {
-        baseOptions: { modelAssetPath: MODEL_URL },
-        runningMode: 'VIDEO',
-        numHands: 2,
-        minHandDetectionConfidence: 0.50,
-        minHandPresenceConfidence: 0.50,
-        minTrackingConfidence: 0.50,
-      });
+      const landmarker = await createHandLandmarker();
       if (version !== versionRef.current) {
         landmarker.close();
         return;
@@ -1219,12 +724,7 @@ export default function LiveDemo() {
         });
     }
 
-    if (mode === 'words' || mode === 'hybrid') {
-      loadWordSession().catch(() => {});
-      loadWordLabels().catch(() => {});
-    }
-
-    // 3. Start Camera & MediaPipe (with dual-hand and optional pose landmarker support)
+    // 3. Start Camera & MediaPipe
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
@@ -1240,38 +740,12 @@ export default function LiveDemo() {
         await videoRef.current.play();
         setVideoSize({ width: videoRef.current.videoWidth || 640, height: videoRef.current.videoHeight || 480 });
       }
-      const vision = await FilesetResolver.forVisionTasks(WASM_URL);
-      const landmarker = await HandLandmarker.createFromOptions(vision, {
-        baseOptions: { modelAssetPath: MODEL_URL },
-        runningMode: 'VIDEO',
-        numHands: 2,
-        minHandDetectionConfidence: 0.50,
-        minHandPresenceConfidence: 0.50,
-        minTrackingConfidence: 0.50,
-      });
-
-      let poseLandmarker = null;
-      try {
-        const { PoseLandmarker } = await import('@mediapipe/tasks-vision');
-        poseLandmarker = await PoseLandmarker.createFromOptions(vision, {
-          baseOptions: { modelAssetPath: '/models/mediapipe/pose_landmarker.task' },
-          runningMode: 'VIDEO',
-          numPoses: 1,
-          minPoseDetectionConfidence: 0.4,
-          minPosePresenceConfidence: 0.4,
-          minTrackingConfidence: 0.4,
-        });
-      } catch (poseErr) {
-        console.info('PoseLandmarker initialization skipped (using geometric torso fallback):', poseErr.message);
-      }
-
+      const landmarker = await createHandLandmarker();
       if (version !== versionRef.current) {
         landmarker.close();
-        poseLandmarker?.close();
         return;
       }
       landmarkerRef.current = landmarker;
-      poseLandmarkerRef.current = poseLandmarker;
       setCamOn(true);
       setTrackerReady(true);
     } catch (error) {
@@ -1289,115 +763,35 @@ export default function LiveDemo() {
       const video = videoRef.current, landmarker = landmarkerRef.current;
       if (video?.readyState >= 2 && landmarker && now - lastDetectRef.current >= DETECT_INTERVAL_MS) {
         lastDetectRef.current = now;
-        frameIdRef.current += 1;
-        const currentFrameId = frameIdRef.current;
-
         const result = landmarker.detectForVideo(video, now);
         const sourceWidth = video.videoWidth || 640;
         const sourceHeight = video.videoHeight || 480;
-        const rawLandmarksList = result.landmarks || [];
-        const rawCount = rawLandmarksList.length;
-
-        // Early upper-body pose detection: anchors + facial reference (Nose)
-        let poseLms = null;
-        let nosePt = null;
-        if (poseLandmarkerRef.current) {
-          try {
-            const poseRes = poseLandmarkerRef.current.detectForVideo(video, now);
-            if (poseRes?.landmarks?.[0]) {
-              poseLms = poseRes.landmarks[0];
-              nosePt = poseLms[0];
-            }
-          } catch {
-            // fallback
-          }
-        }
-
-        // Geometric Facial False-Positive Filtering:
-        // When hands are at rest or out of view, MediaPipe can falsely trigger on the mouth/lips.
-        // False positives on the lips have tiny palm span (< 0.045) and lie directly on the nose (< 0.10)
-        // with low confidence (< 0.55).
-        // Real signs near the face (DEAF, MOTHER, WOMAN) have full forearm/palm span (> 0.06) or high confidence.
-        const detected = [];
-        for (let index = 0; index < rawLandmarksList.length; index++) {
-          const rawLandmarks = rawLandmarksList[index];
-          const handednessCategory = result.handedness?.[index]?.[0]?.categoryName || (index === 0 ? 'Right' : 'Left');
-          const score = result.handedness?.[index]?.[0]?.score || 0;
-
-          const wrist = rawLandmarks[0];
-          const middleMcp = rawLandmarks[9];
-          const palmSpan = Math.hypot(wrist.x - middleMcp.x, wrist.y - middleMcp.y);
-
-          let isFacialFalsePositive = false;
-          if (nosePt) {
-            const distToNose = Math.hypot(wrist.x - nosePt.x, wrist.y - nosePt.y);
-            if (distToNose < 0.10 && palmSpan < 0.045 && score < 0.55) {
-              isFacialFalsePositive = true;
-            }
-          }
-
-          if (isFacialFalsePositive) {
-            continue; // Suppress mouth/lips false-positive detection
-          }
-
-          const isLeft = handednessCategory.toLowerCase() === 'left';
-          const filterKey = isLeft ? 'Left' : 'Right';
-          const landmarks = landmarkFiltersRef.current[filterKey].filter(rawLandmarks, sourceWidth, sourceHeight, now);
-
-          detected.push({
+        const detected = (result.landmarks || []).map((rawLandmarks, index) => {
+          const landmarks = landmarkFilterRef.current.filter(rawLandmarks, sourceWidth, sourceHeight, now);
+          const handednessCategory = result.handedness?.[index]?.[0]?.categoryName || 'Right';
+          return {
             landmarks,
             bbox: bboxOf(landmarks),
-            score,
+            score: result.handedness?.[index]?.[0]?.score || 0,
             name: handednessCategory,
-            isLeftHand: isLeft,
-            gesture: 'TRACKED',
-            confidence: score,
-          });
-        }
-
+            isLeftHand: handednessCategory.toLowerCase() === 'left',
+            gesture: recognizedLabelRef.current || 'HAND',
+            confidence: recognizedLabelRef.current ? recognizedConfidenceRef.current : (result.handedness?.[index]?.[0]?.score || 0),
+          };
+        });
         if (detected.length !== handsRef.current) {
           handsRef.current = detected.length;
           setHands(detected.length);
         }
-
         if (!detected.length) {
-          // Synchronously clear canvas overlay with frame ID alignment
-          overlayRef.current?.draw([], currentFrameId);
+          overlayRef.current?.draw([]);
           primaryRef.current = null;
           framesRef.current = [];
           secFramesRef.current = [];
           frameTimesRef.current = [];
-          landmarkFiltersRef.current.Left.reset();
-          landmarkFiltersRef.current.Right.reset();
-          lastHandsInfoRef.current = {
-            left: false,
-            right: false,
-            pose: Boolean(poseLms),
-            rawCount,
-            leftConf: 0,
-            rightConf: 0,
-          };
+          landmarkFilterRef.current.reset();
           swipeDetectorRef.current?.reset();
-          wordBufferRef.current.reset();
-          wordStabilityRef.current.armed = true; // Re-arm word engine when signer lowers hands
           resetPrediction(true);
-
-          setDiagInfo((prev) => ({
-            ...prev,
-            frameId: currentFrameId,
-            handsCount: 0,
-            rawDetectorCount: rawCount,
-            leftHandDetected: false,
-            rightHandDetected: false,
-            poseDetected: Boolean(poseLms),
-            validHandFrames: 0,
-            wordBufferFrames: 0,
-            motionEnergy: 0,
-            state: 'No Hands Detected',
-            rejectionReason: 'No Hands in Frame',
-            isAccepted: false,
-            isArmed: true,
-          }));
         } else {
           const primary = primaryRef.current
             ? detected.reduce((best, hand) =>
@@ -1412,56 +806,24 @@ export default function LiveDemo() {
             ...primary.landmarks[0],
             isLeftHand: primary.isLeftHand,
           };
+          overlayRef.current?.draw(detected);
 
-          // Distinct per-hand gesture tagging
-          primary.gesture = recognizedLabelRef.current || 'HAND';
-          primary.confidence = recognizedLabelRef.current ? recognizedConfidenceRef.current : primary.score;
-          if (secondary) {
-            if (modeRef.current === 'words' && recognizedLabelRef.current) {
-              secondary.gesture = recognizedLabelRef.current;
-              secondary.confidence = recognizedConfidenceRef.current;
-            } else {
-              secondary.gesture = 'TRACKED';
-              secondary.confidence = secondary.score;
-            }
-          }
-          overlayRef.current?.draw(detected, currentFrameId);
-
-          // Real-Time Horizontal Left-Swipe Gesture Detector (Unified across all 3 modes)
+          // Real-Time Horizontal Left-Swipe Gesture Detector
           const swipeResult = swipeDetectorRef.current.update(primary.landmarks, now, mirrorRef.current);
           if (swipeResult.triggered) {
-            const currentMode = modeRef.current;
-            if (currentMode === 'words') {
-              // In Words Mode: delete the entire last committed word
-              setWords((prev) => (prev.length > 0 ? prev.slice(0, -1) : prev));
-              setStatusMessage('Deleted last word (Swipe Left)');
-            } else if (currentMode === 'hybrid') {
-              // In Hybrid Mode: delete in-progress character if present, else last committed word
-              if (recRef.current.length > 0) {
-                recRef.current = recRef.current.slice(0, -1);
-                setRec(recRef.current);
-                setStatusMessage('Deleted last character (Swipe Left)');
-              } else {
-                setWords((prev) => (prev.length > 0 ? prev.slice(0, -1) : prev));
-                setStatusMessage('Deleted last word (Swipe Left)');
-              }
-            } else {
-              // In Alphabet Mode: delete exactly one character from the active sentence buffer
-              if (recRef.current.length > 0) {
-                recRef.current = recRef.current.slice(0, -1);
-                setRec(recRef.current);
-              }
-              setStatusMessage('Deleted last character (Swipe Left)');
+            // Delete exactly one character from the active sentence buffer
+            if (recRef.current.length > 0) {
+              recRef.current = recRef.current.slice(0, -1);
+              setRec(recRef.current);
             }
-
-            // Suppress accidental alphabet/word predictions during/after the swipe
+            // Suppress accidental alphabet predictions during/after the swipe
             stateRef.current.candidate = '';
             stateRef.current.count = 0;
             lastUiLabelRef.current = '';
             setGesture('⌫');
             setRecognitionState('committed');
+            setStatusMessage('Deleted last character (Swipe Left)');
             swipeSuppressionRef.current = now + 450;
-            wordBufferRef.current.reset();
             setDiagInfo((prev) => ({
               ...prev,
               swipeInfo: swipeResult,
@@ -1473,53 +835,8 @@ export default function LiveDemo() {
             framesRef.current = [...framesRef.current, toHand(primary.landmarks)].slice(-WINDOW);
             secFramesRef.current = secondary ? [...secFramesRef.current, toHand(secondary.landmarks)].slice(-WINDOW) : [];
             frameTimesRef.current = [...frameTimesRef.current, now].slice(-WINDOW);
-
-            // Canonical WLASL 147D Slot Assignment:
-            // In WLASL training data:
-            //   Slot 1 (indices 0..62, presence mask 126): Camera-left hand (smaller x, signer's dominant hand)
-            //   Slot 2 (indices 63..125, presence mask 127): Camera-right hand (larger x, signer's non-dominant hand)
-            let leftHandLms = null;
-            let rightHandLms = null;
-            let leftConf = 0;
-            let rightConf = 0;
-
-            if (detected.length >= 2) {
-              const sorted = [...detected].sort((a, b) => a.landmarks[0].x - b.landmarks[0].x);
-              leftHandLms = sorted[0].landmarks;  // Camera-left (lower x) -> Slot 1
-              rightHandLms = sorted[1].landmarks; // Camera-right (higher x) -> Slot 2
-              leftConf = sorted[0].score;
-              rightConf = sorted[1].score;
-            } else if (detected.length === 1) {
-              // Single active hand -> Slot 1 (canonical training representation for 1-hand signs)
-              leftHandLms = primary.landmarks;
-              rightHandLms = null;
-              leftConf = primary.score;
-              rightConf = 0;
-            }
-
-            lastHandsInfoRef.current = {
-              left: Boolean(leftHandLms),
-              right: Boolean(rightHandLms),
-              pose: Boolean(poseLms),
-              rawCount,
-              leftConf,
-              rightConf,
-            };
-
-            // Push 147D vector to word buffer
-            const wordVec = extractWordFeatures(leftHandLms, rightHandLms, poseLms);
-            wordBufferRef.current.push(wordVec, primary.landmarks[0]);
-            wordSampleCounterRef.current += 1;
-
-            const activeMode = modeRef.current;
-            if (activeMode === 'alphabet') {
-              if (framesRef.current.length >= 8) {
-                predict(framesRef.current, secFramesRef.current, versionRef.current, frameTimesRef.current);
-              }
-            } else if (activeMode === 'words') {
-              predictWords(wordBufferRef.current, versionRef.current, now);
-            } else if (activeMode === 'hybrid') {
-              predictHybrid(framesRef.current, secFramesRef.current, wordBufferRef.current, versionRef.current, now, frameTimesRef.current);
+            if (framesRef.current.length >= 8) {
+              predict(framesRef.current, secFramesRef.current, versionRef.current, frameTimesRef.current);
             }
           }
         }
@@ -1557,9 +874,9 @@ export default function LiveDemo() {
       <Particles className="pointer-events-none absolute inset-0 z-0 opacity-35 dark:opacity-25" count={34} />
       <div className="relative z-10 mx-auto max-w-7xl">
         <SectionHeading
-          eyebrow="Live Dual-Engine Recognition"
+          eyebrow="Live Recognition"
           title="Sign Language to Text"
-          sub="Real-time dual-engine ASL translation: fingerspelling alphabet (A–Z) and 25-word vocabulary (WLASL) powered client-side by MediaPipe and ONNX Runtime Web (WASM)."
+          sub="Real-time sign language alphabet recognition powered entirely in your browser by MediaPipe hand tracking and ONNX Runtime Web (WASM)."
         />
 
         {/* Controls Bar */}
@@ -1631,46 +948,6 @@ export default function LiveDemo() {
               </span>
             </div>
 
-            {/* Operating Mode Selector Pill Group */}
-            <div className="flex items-center gap-1 rounded-full border border-white/15 bg-slate-950/80 p-1 shadow-lg backdrop-blur-xl">
-              <span className="hidden sm:inline pl-2.5 pr-1 font-mono text-[9px] uppercase tracking-widest text-slate-400">
-                Mode:
-              </span>
-              <button
-                type="button"
-                onClick={() => handleModeChange('alphabet')}
-                className={`rounded-full px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider transition-all ${
-                  mode === 'alphabet'
-                    ? 'bg-gradient-to-r from-cyan-400 to-blue-500 font-bold text-slate-950 shadow-glow'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                Alphabet (A–Z)
-              </button>
-              <button
-                type="button"
-                onClick={() => handleModeChange('words')}
-                className={`rounded-full px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider transition-all ${
-                  mode === 'words'
-                    ? 'bg-gradient-to-r from-cyan-400 to-blue-500 font-bold text-slate-950 shadow-glow'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                Words (WLASL25)
-              </button>
-              <button
-                type="button"
-                onClick={() => handleModeChange('hybrid')}
-                className={`rounded-full px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider transition-all ${
-                  mode === 'hybrid'
-                    ? 'bg-gradient-to-r from-cyan-400 to-blue-500 font-bold text-slate-950 shadow-glow'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                Hybrid (Auto)
-              </button>
-            </div>
-
             <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
               <button
                 onClick={() => setMirror((value) => !value)}
@@ -1689,15 +966,6 @@ export default function LiveDemo() {
               >
                 <FiSliders /> Diagnostics {showDiagnostics ? 'On' : 'Off'}
               </button>
-              <a
-                href="/sign_dictionary.html"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="rounded-full border border-emerald-400/40 bg-slate-950/80 px-4 py-2.5 font-mono text-[10px] uppercase tracking-widest text-emerald-300 hover:border-emerald-300 hover:bg-emerald-950/30 transition-all shadow-md inline-flex items-center gap-1.5"
-                title="View animated visual dictionary of all 25 words"
-              >
-                <span>🎬 Learn 25 Signs</span>
-              </a>
               {!run && (
                 <button
                   type="button"
@@ -1872,56 +1140,6 @@ export default function LiveDemo() {
                   </div>
                 </div>
 
-                {/* Words Mode Only: Dedicated Top-3 Word Candidates Strip */}
-                {mode === 'words' && (
-                  <div className="mt-4 rounded-2xl border border-white/10 bg-white/[0.03] p-3 backdrop-blur-sm">
-                    <div className="flex items-center justify-between mb-2">
-                      <div className="flex items-center gap-1.5">
-                        <span className={`h-1.5 w-1.5 rounded-full ${run ? 'bg-cyan-400 animate-pulse' : 'bg-slate-600'}`} />
-                        <span className="font-mono text-[9px] uppercase tracking-widest text-cyan-300 font-semibold">
-                          Top Word Candidates
-                        </span>
-                      </div>
-                      <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 font-mono text-[8px] text-slate-400">
-                        Threshold: ≥ 65% · Margin ≥ 15%
-                      </span>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {topSuggestions.length > 0 ? (
-                        topSuggestions.map((item, idx) => (
-                          <button
-                            key={`${item.label}-${idx}`}
-                            type="button"
-                            onClick={() => handleInsertSuggestion(item.label)}
-                            className={`group inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1 font-mono text-xs transition-all ${
-                              item.isAccepted
-                                ? 'border border-emerald-400/60 bg-emerald-500/20 text-emerald-200 shadow-[0_0_8px_rgba(52,211,153,0.3)] hover:bg-emerald-500/30'
-                                : 'border border-cyan-400/30 bg-cyan-950/40 text-cyan-200 hover:border-cyan-300 hover:bg-cyan-900/50'
-                            }`}
-                            title={`Click to insert "${item.label}"`}
-                          >
-                            <span className="font-bold text-slate-400 group-hover:text-cyan-300">#{idx + 1}</span>
-                            <span className="font-semibold text-white">{item.label}</span>
-                            <span className="rounded bg-white/10 px-1.5 py-0.5 text-[9px] font-mono text-cyan-300">
-                              {(item.score * 100).toFixed(0)}%
-                            </span>
-                            {item.isAccepted && (
-                              <span className="rounded bg-emerald-400/30 px-1 text-[8px] font-bold text-emerald-200">
-                                ✓ COMMIT
-                              </span>
-                            )}
-                          </button>
-                        ))
-                      ) : (
-                        <span className="font-mono text-[10px] text-slate-500 italic">
-                          {run ? 'Sign motion buffered · Word candidates appear here' : 'Start camera to see live candidates'}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                )}
-
                 {/* Audio Waveform Stream */}
                 <div className="mt-4 flex h-16 items-center justify-center gap-[3px] rounded-2xl border border-white/10 bg-white/[0.03] px-3">
                   {Array.from({ length: 40 }, (_, index) => (
@@ -1969,20 +1187,20 @@ export default function LiveDemo() {
 
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-left mb-2.5">
                     <div className="rounded-xl border border-white/10 bg-white/[0.02] p-2">
-                      <div className="font-mono text-[9px] uppercase tracking-wider text-slate-400">Mode / Engine</div>
+                      <div className="font-mono text-[9px] uppercase tracking-wider text-slate-400">Model</div>
                       <div className="font-mono text-xs font-semibold text-cyan-200 truncate" title={diagInfo.modelName}>
-                        {diagInfo.activeMode || 'Alphabet (A–Z)'}
+                        {diagInfo.modelName}
                       </div>
                     </div>
                     <div className="rounded-xl border border-white/10 bg-white/[0.02] p-2">
-                      <div className="font-mono text-[9px] uppercase tracking-wider text-slate-400">State / Buffer</div>
-                      <div className={`font-mono text-xs font-semibold ${diagInfo.state.includes('Committed') || diagInfo.state === 'Stable'
+                      <div className="font-mono text-[9px] uppercase tracking-wider text-slate-400">State / Streak</div>
+                      <div className={`font-mono text-xs font-semibold ${diagInfo.state === 'Stable'
                           ? 'text-emerald-400'
-                          : diagInfo.state === 'Transitioning' || diagInfo.state.includes('Dynamic')
+                          : diagInfo.state === 'Transitioning'
                             ? 'text-amber-400'
                             : 'text-slate-300'
                         }`}>
-                        {diagInfo.state} ({mode === 'words' || mode === 'hybrid' ? `${diagInfo.wordBufferFrames || 0}/16f` : `${diagInfo.stableCount || 0}f`})
+                        {diagInfo.state} ({diagInfo.stableCount || 0}f)
                       </div>
                     </div>
                     <div className="rounded-xl border border-white/10 bg-white/[0.02] p-2">
@@ -2017,75 +1235,6 @@ export default function LiveDemo() {
                       <div className="font-mono text-[9px] uppercase tracking-wider text-sky-300">N Probability</div>
                       <div className="font-mono text-xs font-bold text-sky-200">
                         {((diagInfo.nProb || 0) * 100).toFixed(1)}%
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Multi-Hand & 147D Tensor Diagnostics */}
-                  <div className="rounded-xl border border-cyan-500/20 bg-cyan-950/20 p-2.5 mb-2.5 text-left">
-                    <div className="flex items-center justify-between border-b border-cyan-500/20 pb-1.5 mb-2">
-                      <div className="flex items-center gap-1.5">
-                        <span className={`h-1.5 w-1.5 rounded-full ${handsRef.current >= 2 ? 'bg-emerald-400' : handsRef.current === 1 ? 'bg-amber-400' : 'bg-slate-500'}`} />
-                        <span className="font-mono text-[9px] uppercase tracking-wider text-cyan-300 font-bold">
-                          Dual-Hand & 147D Pipeline Telemetry · Frame #{diagInfo.frameId || 0}
-                        </span>
-                      </div>
-                      <span className="font-mono text-[9px] text-slate-400">
-                        Tensor Shape: {diagInfo.tensorShape || '[1, 16, 147]'}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-left mb-1.5">
-                      <div className="font-mono text-[9px] text-slate-300">
-                        <span className="text-slate-400">Tracked Hands: </span>
-                        <span className={`font-bold ${diagInfo.handsCount >= 2 ? 'text-emerald-300' : diagInfo.handsCount === 1 ? 'text-amber-300' : 'text-slate-400'}`}>
-                          {diagInfo.handsCount || 0} / 2 (Raw: {diagInfo.rawDetectorCount || 0})
-                        </span>
-                      </div>
-                      <div className="font-mono text-[9px] text-slate-300">
-                        <span className="text-slate-400">Left Hand: </span>
-                        <span className={`font-bold ${diagInfo.leftHandDetected ? 'text-emerald-300' : 'text-rose-400'}`}>
-                          {diagInfo.leftHandDetected ? 'YES (Slot 0..62)' : 'MISSING (Mask=0)'}
-                        </span>
-                      </div>
-                      <div className="font-mono text-[9px] text-slate-300">
-                        <span className="text-slate-400">Right Hand: </span>
-                        <span className={`font-bold ${diagInfo.rightHandDetected ? 'text-emerald-300' : 'text-rose-400'}`}>
-                          {diagInfo.rightHandDetected ? 'YES (Slot 63..125)' : 'MISSING (Mask=0)'}
-                        </span>
-                      </div>
-                      <div className="font-mono text-[9px] text-slate-300">
-                        <span className="text-slate-400">Pose Anchors: </span>
-                        <span className={`font-bold ${diagInfo.poseDetected ? 'text-emerald-300' : 'text-amber-300'}`}>
-                          {diagInfo.poseDetected ? 'YES (Slot 128..145)' : 'MISSING (Torso Fallback)'}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-left text-[9px] font-mono text-slate-300">
-                      <div>
-                        <span className="text-slate-400">Sequence Buffer: </span>
-                        <span className="font-bold text-cyan-200">
-                          {diagInfo.wordBufferFrames || 0} / 16 (Valid: {diagInfo.validHandFrames || 0}/16)
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-slate-400">Motion Energy: </span>
-                        <span className={`font-bold ${diagInfo.motionEnergy >= 0.012 ? 'text-emerald-300' : 'text-amber-300'}`}>
-                          {typeof diagInfo.motionEnergy === 'number' ? diagInfo.motionEnergy.toFixed(4) : '0.0000'} (Gate ≥ 0.012)
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-slate-400">Stability Streak: </span>
-                        <span className={`font-bold ${diagInfo.stableCount >= 2 ? 'text-emerald-300' : 'text-cyan-200'}`}>
-                          {diagInfo.stableCount || 0} / 2 ({diagInfo.isArmed ? 'ARMED' : 'DISARMED'})
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-slate-400">Last Committed: </span>
-                        <span className="font-bold text-white">
-                          {diagInfo.lastCommittedWord || '–'} {diagInfo.timeSinceCommitMs ? `(${Math.round(diagInfo.timeSinceCommitMs / 1000)}s ago)` : ''}
-                        </span>
                       </div>
                     </div>
                   </div>

@@ -1,397 +1,206 @@
-# SignSpeak AI — Backend Architecture (Phase 1)
+# SignSpeak AI — System & Backend Architecture
 
-> Real-Time Sign Language Translator · BCA VI · Ramaiah College
-> Authors: Owais Alam (U18MB24S0105) · Niranjan M (U18MB24S0106) · Raman Bharadwaj (U18MB24S0107)
+> Real-Time ASL Interpreter · BCA Final Year Project · M S Ramaiah College of Arts, Science and Commerce (MSRCASC), Bengaluru
+> Authors: Mohammed Owais Alam · Niranjan M · Raman Bharadwaj
 
 ---
 
 ## 1. Executive Summary
 
-The backend is a **two-service architecture** (API Gateway + AI Inference Service),
-not a single monolith:
+SignSpeak AI combines a **client-side browser recognition SPA** with a **two-service backend** (Express API Gateway + FastAPI AI Microservice):
 
+```text
+┌─────────────────────────────────────────────┐
+│  React + Vite SPA (frontend)                │
+│  • MediaPipe HandLandmarker (21×3, 1 hand)  │
+│  • 90D geometric features                   │
+│  • ONNX Runtime Web (WASM):                 │
+│    alphabet_landmark_model.onnx (28 classes)│
+└──────────────┬──────────────────────────────┘
+               │ HTTP / JSON (REST + optional /api/v1/ai/* probe/proxy)
+               ▼
+┌──────────────────────────┐    HTTP / JSON    ┌─────────────────────────────┐
+│   API Gateway            │ ────────────────► │   AI Service (FastAPI)      │
+│   Express · Node (:5000) │ ◄──────────────── │   Python (:8000)            │
+└──────────────┬───────────┘                   └──────────────┬──────────────┘
+               ▼                                              ▼
+        ┌────────────┐                         ┌─────────────────────────────┐
+        │  MongoDB   │                         │ alphabet_landmark_model     │
+        │ (or in-mem)│                         │ .keras (28-class 90D MLP)   │
+        └────────────┘                         └─────────────────────────────┘
 ```
-┌──────────────┐   HTTPS / WSS    ┌──────────────────┐   HTTP / JSON    ┌─────────────────────┐
-│  React SPA   │ ───────────────► │   API Gateway    │ ───────────────► │    AI Service       │
-│  (frontend)  │ ◄─────────────── │  Express · Node  │ ◄─────────────── │  FastAPI · Python   │
-└──────────────┘    JSON + events └──────────────────┘     JSON         └─────────────────────┘
-                                        │  ▲                                   │
-                                        ▼  │                                   ▼
-                                  ┌────────────┐                     ┌──────────────────┐
-                                  │  MongoDB   │                     │  LSTM Model (h5) │
-                                  └────────────┘                     └──────────────────┘
-```
 
-**Why two services instead of one?**
-
-| Concern | Answer |
-|---|---|
-| TensorFlow/Keras, OpenCV, MediaPipe are Python-native | They physically cannot run inside a Node process |
-| API servers handle I/O-heavy concurrent requests | Node's event loop is ideal for REST/WebSocket/DB work |
-| ML models are memory/CPU heavy and load slowly | A separate process loads the model **once** and reuses it — no per-request model load |
-| Independent scaling | The gateway scales on CPU instances; the AI service can sit on a GPU box |
-| Team parallelization | Owais owns `ai-service` + `models`, Niranjan owns `gateway` API, Raman owns CV tests — no merge conflicts |
-
-This is the industry-standard pattern: **"API Gateway + ML Inference Microservice"**
-(the same shape Google, Uber, and every AI SaaS uses).
+- **Live camera inference runs in the browser:** [LiveDemo.jsx](file:///c:/Users/csc/OneDrive/Desktop/Sign-Project/frontend/src/sections/LiveDemo.jsx) tracks one hand via MediaPipe and runs `alphabet_landmark_model.onnx` locally over WASM across **28 static classes (`A–Z`, `DEL`, `SPACE`)**, paired with horizontal left-swipe deletion (`SwipeDeleteDetector`). It does **not** send webcam frames over WebSocket or `/predict-sequence`.
+- **Two backend services:** The Express Gateway (`backend/gateway`) handles auth, persistence, analytics, and `/api/v1/ai/*` HTTP proxying; FastAPI (`backend/ai-service`) serves optional server-side 90D Keras inference (with `RuleEngine` fallback) and TTS synthesis, and is probed asynchronously (`/api/v1/ai/health`) as an informational status indicator.
+- **No word-recognition model is active:** The restored architecture is strictly single-hand static ASL alphabet + control-sign recognition (`A–Z`, `DEL`, `SPACE`).
 
 ---
 
 ## 2. Top-Level Repository Structure
 
-```
+```text
 Sign-Project/
-├── frontend/                    # ✅ DONE — React + Vite (5173)
+├── frontend/              # React + Vite SPA (:5173) — MediaPipe + browser ONNX (90D, 28 classes)
 ├── backend/
-│   ├── gateway/                 # Express API Gateway — auth, REST, WebSocket, DB
-│   └── ai-service/              # FastAPI — MediaPipe + LSTM inference + TTS
-├── models/                      # Trained weights (.h5/.keras) + training notebooks
-├── docs/                        # This document, API reference, deployment guide
-└── package-lock.json            # ⚠️ STRAY FILE — delete (created by an accidental
-                                 #    npm install at the root; not part of the project)
+│   ├── gateway/           # Express API Gateway (:5000) — auth, REST CRUD, analytics, MongoDB, AI proxy
+│   ├── ai-service/        # FastAPI (:8000) — optional 90D Keras inference, rule fallback, TTS
+│   └── docs/              # Architecture and AI-service contracts
+├── deploy/                # Docker Compose, Nginx, PM2, deployment scripts
+└── docs/                  # Recognition audits & reference guides
 ```
-
-**Why `backend/` contains two apps:** each app has its own dependencies, its own
-lifecycle, and its own Docker image. Mixing `express` and `tensorflow` in one
-`package.json`/`requirements.txt` creates a 2 GB install for every developer and
-couples completely different failure domains (web I/O vs. GPU compute).
 
 ---
 
 ## 3. Clean Architecture (Layers)
 
-Both services follow the same 4-layer rule: **routes never touch models,
-models never touch routes, everything talks through services.**
+Both backend services separate HTTP routing, business logic, domain state, and infrastructure:
 
-```
+```text
 ┌─────────────────────────────────────────────────────────┐
-│  PRESENTATION LAYER  (routes / schemas)                 │
-│  • parse the request  • validate input  • call service  │
-│  • format the response                                   │
+│  PRESENTATION LAYER  (routes / routers / schemas)       │
+│  • parse request  • validate input  • format envelope   │
 ├─────────────────────────────────────────────────────────┤
 │  APPLICATION LAYER  (controllers / services)            │
-│  • business logic  • orchestration  • transactions      │
+│  • orchestration  • auth / business logic               │
 ├─────────────────────────────────────────────────────────┤
-│  DOMAIN LAYER  (models / core logic)                    │
-│  • data shapes  • invariants  • ML pipeline steps       │
+│  DOMAIN LAYER  (models / ML pipeline & policies)        │
+│  • Mongoose schemas / 90D features & gating             │
 ├─────────────────────────────────────────────────────────┤
-│  INFRASTRUCTURE LAYER  (db.js, ai.client, config)       │
-│  • MongoDB connection  • HTTP client to AI  • env       │
+│  INFRASTRUCTURE LAYER  (db.js, ai.client, config, load) │
+│  • MongoDB / HTTP client / explicit Keras model loader  │
 └─────────────────────────────────────────────────────────┘
 ```
 
-**Why:** each layer can be tested and replaced independently. You can swap
-MongoDB for Postgres without touching a controller; you can swap the LSTM for
-a transformer without touching a single Express file.
-
 ---
 
-## 4. Feature-Based Architecture
+## 4. Express Gateway — Folder Structure (`backend/gateway/`)
 
-Within the gateway, code is grouped by **feature** (auth, user, translation,
-gesture, feedback), each feature owning its own route → controller → service → model:
+Code is organized by feature slice under `backend/gateway/src/`:
 
-```
-Feature = { routes, controllers, services, models }  →  one vertical slice
-```
-
-**Why feature-based over layer-based:** when 3 students work in the same repo,
-layer-based layout (`/controllers` with 15 files) causes merge conflicts daily.
-Feature folders mean each member owns their slices end-to-end, and a feature can
-be deleted/added as one unit. This is the modern standard (Vercel, Stripe,
-Next.js all organise this way).
-
----
-
-## 5. Express Gateway — Folder Structure (why every file exists)
-
-```
+```text
 backend/gateway/
 ├── src/
-│   ├── server.js                  # ENTRY POINT — reads env, connects DB, starts
-│   │                              #   HTTP + WebSocket on one port. Nothing else.
-│   ├── app.js                     # EXPRESS FACTORY — builds the app, wires
-│   │                              #   middleware + routers. Exported separately
-│   │                              #   so supertest can test it without a port.
+│   ├── server.js                      # Bootstraps DB, seeds (if configured), starts HTTP server
+│   ├── app.js                         # Exported Express app factory (testable via supertest)
 │   ├── config/
-│   │   ├── env.js                 # Loads + VALIDATES env vars at boot (fail fast
-│   │   │                          #   if PORT/JWT_SECRET/MONGO_URI missing).
-│   │   └── db.js                  # Mongoose connection with retry + logging.
+│   │   ├── env.js                     # Fails fast on missing required env vars
+│   │   └── db.js                      # Mongoose connection (in-memory dev fallback if MONGO_URI empty)
 │   ├── middleware/
-│   │   ├── errorHandler.js        # THE one place every error becomes JSON.
-│   │   ├── notFound.js            # 404 JSON for unknown routes.
-│   │   ├── auth.js                # JWT verify → attaches req.user (protect).
-│   │   ├── validate.js            # Schema validation for req.body/params/query.
-│   │   ├── rateLimiter.js         # Per-IP + per-user limits (login: 5/min).
-│   │   └── cors.js                # Restricts origins to the frontend.
+│   │   ├── errorHandler.js            # Maps errors to {success:false, error:{code,message}}
+│   │   ├── notFound.js                # 404 JSON envelope
+│   │   ├── auth.js / authorize.js     # JWT auth + role guard
+│   │   ├── validate.js                # Joi request validation
+│   │   ├── rateLimiter.js             # Global + auth rate limits
+│   │   └── cors.js                    # Configured frontend origin allowlist
 │   ├── routes/
-│   │   ├── index.js               # Mounts every feature router under /api/v1.
-│   │   ├── auth.routes.js         # register / login / refresh / logout.
-│   │   ├── user.routes.js         # me / update-me.
-│   │   ├── gesture.routes.js      # GET dictionary (public: A–Z + words).
-│   │   ├── translation.routes.js  # POST save · GET history · GET stats.
-│   │   ├── feedback.routes.js     # POST feedback.
-│   │   └── health.routes.js       # GET /health (used by load balancers).
-│   ├── controllers/               # Thin: validate → call service → respond.
-│   │   ├── auth.controller.js
-│   │   ├── user.controller.js
-│   │   ├── gesture.controller.js
-│   │   ├── translation.controller.js
-│   │   └── feedback.controller.js
-│   ├── services/                  # THE business logic lives here.
-│   │   ├── auth.service.js        # register/login logic, password hashing rules.
-│   │   ├── token.service.js       # access + refresh token issue/verify/rotate.
-│   │   ├── user.service.js
-│   │   ├── gesture.service.js
-│   │   ├── translation.service.js # Orchestrates: save history + call AI client.
-│   │   └── ai.client.js           # THE ONLY file that talks to FastAPI.
-│   ├── models/                    # Mongoose schemas = domain layer.
-│   │   ├── user.model.js
-│   │   ├── translation.model.js
-│   │   ├── gesture.model.js
-│   │   └── refreshToken.model.js
-│   ├── sockets/
-│   │   ├── index.js               # Socket.IO bootstrap + auth handshake.
-│   │   └── translate.handler.js   # Real-time frame stream → AI → predictions.
-│   ├── utils/
-│   │   ├── ApiError.js            # Error class: {status, code, message, details}.
-│   │   ├── ApiResponse.js         # Standard success envelope.
-│   │   ├── asyncHandler.js        # Wraps async controllers (one try/catch).
-│   │   └── logger.js              # Structured logging (request id, timing).
-│   └── constants/
-│       └── index.js               # Roles, token TTLs, rate limits, messages.
-├── .env.example                   # Documented env template (committed).
+│   │   ├── index.js                   # Mounts feature routers under /api/v1
+│   │   ├── auth.routes.js             # register / login / refresh / logout / password reset
+│   │   ├── user.routes.js             # me / update-me / change-password / delete-me
+│   │   ├── admin.routes.js            # admin user, feedback, prediction-log, and setting routes
+│   │   ├── gesture.routes.js          # public seeded gesture dictionary
+│   │   ├── translation.routes.js      # save / list / edit / delete / stats
+│   │   ├── feedback.routes.js         # submit / list / edit / delete feedback
+│   │   ├── notification.routes.js     # user notifications
+│   │   ├── setting.routes.js          # public + per-user preferences
+│   │   ├── analytics.routes.js        # user analytics aggregates
+│   │   ├── ai.routes.js               # HTTP proxy to FastAPI (/health, /model-status, /predict*, /tts)
+│   │   └── health.routes.js           # GET /health & /health/ai
+│   ├── controllers/                   # Thin HTTP handlers
+│   ├── services/                      # Business logic + ai.client.js (HTTP client to FastAPI)
+│   ├── models/                        # Mongoose schemas (User, RefreshToken, Gesture, Translation,
+│   │                                  #   Feedback, Notification, PredictionLog, Setting)
+│   ├── seed/                          # admin.seed.js (env-gated in prod) + gestures.seed.js
+│   ├── constants/                     # Roles, TTLs, limits
+│   └── utils/                         # ApiError, ApiResponse, asyncHandler, logger, listQuery
+├── scripts/verify.js                  # Automated gateway integration suite
+├── .env.example
 ├── package.json
-└── README.md
+└── Dockerfile
 ```
 
-**Why every file exists (one-liner):** `server.js` boots, `app.js` is testable,
-`config/` fails fast, `middleware/` is cross-cutting (auth/validation/errors),
-feature folders hold one vertical slice each, `services/` keep controllers thin,
-`models/` are the only DB touchpoints, `utils/ApiError` + `asyncHandler` give
-**one** error-handling pattern the whole app shares.
+*(There is no WebSocket / `sockets/` subsystem active in `backend/gateway/src/`.)*
 
 ---
 
-## 6. FastAPI AI Service — Folder Structure
+## 5. FastAPI AI Service — Folder Structure (`backend/ai-service/`)
 
-```
+```text
 backend/ai-service/
 ├── app/
-│   ├── main.py                   # FastAPI app: CORS, routers, lifespan hook that
-│   │                             #   PRE-LOADS the LSTM model once at startup.
-│   ├── config.py                 # pydantic-settings: MODEL_PATH, CONFIDENCE_THRESHOLD,
-│   │                             #   MAX_SEQ_LEN, TTS_ENGINE — typed env config.
-│   ├── api/
-│   │   ├── routes/
-│   │   │   ├── health.py         # GET /health — model loaded? uptime, version.
-│   │   │   ├── predict.py        # POST /predict — the core inference endpoint.
-│   │   │   └── model.py          # GET /model/info · POST /model/reload (admin).
-│   │   └── deps.py               # Dependency injection: hands detector, predictor.
-│   ├── core/
-│   │   ├── errors.py             # Custom exceptions + FastAPI exception handlers.
-│   │   └── logging.py            # JSON logs with request ids.
+│   ├── main.py                        # FastAPI app + lifespan loading ModelManager, Camera, TTS, Pipeline
+│   ├── config.py                      # Env config (defaults AI_MODEL_NAME=alphabet_landmark_model.keras)
+│   ├── logging.py                     # Console + request access logging
+│   ├── schemas.py                     # Pydantic request validation schemas
+│   ├── routers/
+│   │   ├── health.py                  # GET /health, GET /
+│   │   ├── model_status.py            # GET /api/v1/model-status
+│   │   ├── predict.py                 # POST /api/v1/predict
+│   │   ├── predict_sequence.py        # POST /api/v1/predict-sequence
+│   │   ├── process_frame.py           # POST /api/v1/process-frame
+│   │   └── tts.py                     # POST /api/v1/text-to-speech
 │   ├── services/
-│   │   ├── hand_detector.py      # MediaPipe Hands wrapper: frame → 21 landmarks
-│   │   │                         #   × 2 hands, with visibility filtering.
-│   │   ├── landmark_encoder.py   # Normalise + encode landmarks → fixed-size
-│   │   │                         #   feature vector (invariant to hand size/position).
-│   │   ├── predictor.py          # LSTM wrapper: sliding window of 30 frames →
-│   │   │                         #   class + confidence. Model loaded ONCE.
-│   │   ├── word_builder.py       # Letter stream state machine: spelling, word
-│   │   │                         #   matching, silence → word boundaries.
-│   │   └── tts.py                # TTS: pyttsx3 (offline) with gTTS fallback →
-│   │                             #   returns audio bytes + duration.
-│   ├── schemas/                  # Pydantic models = the CONTRACT of the API.
-│   │   ├── predict.py            # FrameIn / LandmarksIn / PredictionOut.
-│   │   └── common.py             # Error, Health payloads.
-│   └── models/                   # Runtime weights live here (gitignored).
-│       └── lstm_asl.h5
+│   │   ├── feature_extractor.py       # 90D landmark feature extractor (matches frontend)
+│   │   ├── model_loader.py            # Explicit KerasEngine loader + deterministic RuleEngine fallback
+│   │   ├── prediction_pipeline.py     # Sequence/stream confidence, margin, EMA smoothing, gating
+│   │   ├── prediction_service.py      # Facade for single-frame, sequence, and session management
+│   │   ├── sequence_buffer.py         # FrameBuffer, SequenceBuffer, SequenceSessionManager
+│   │   ├── camera_manager.py          # OpenCV webcam with SimulatedCamera fallback
+│   │   ├── pipeline.py                # HandPipeline for /api/v1/process-frame
+│   │   └── tts_service.py             # Offline WAV tone synthesis or gTTS MP3
+│   └── utils/
+│       ├── envelope.py                # ApiError & response helpers
+│       ├── landmarks.py               # 21-point geometry classifier + synthetic test hands
+│       └── vocabulary.py              # Letter classification helper
+├── models/
+│   ├── alphabet_landmark_model.keras  # Active 28-class 90D frame model
+│   ├── alphabet_landmark_labels.json  # ["A".."Z", "DEL", "SPACE"]
+│   ├── alphabet_landmark_model.onnx   # ONNX export copied to frontend/public/models/
+│   ├── archive/                       # Retired early prototype (signspeak_toy.keras)
+│   └── backup_26class/                # Earlier 26-class checkpoint
 ├── scripts/
-│   ├── prepare_dataset.py        # Kaggle ASL dataset → landmark sequences.
-│   └── train_lstm.py             # Keras training + eval + export .h5.
-├── tests/                        # pytest: detector, encoder, predictor, api.
+│   ├── smoke_test.py                  # 25-check dataset-independent ASGI TestClient suite
+│   ├── run_smoke.js                   # Cross-platform launcher (`npm test`)
+│   └── prepare_* / train_* / export_* / evaluate_*  # Offline model scripts
 ├── requirements.txt
 ├── .env.example
-└── Dockerfile                    # python:3.11-slim + opencv/mediapipe layers.
-```
-
-**Why:** `services/` isolates each ML stage (detect → encode → predict → build
-words → speak) so Raman can unit-test any stage in isolation; `schemas/` are
-the API contract; `scripts/` keeps training OUT of the serving app (a model
-trainer is not a web server).
-
----
-
-## 7. MongoDB Collections
-
-| Collection | Key fields | Indexes | Purpose |
-|---|---|---|---|
-| `users` | name, email, passwordHash, role (`user`/`admin`), isEmailVerified, createdAt | `email` **unique** | Auth + profile |
-| `refreshTokens` | userId, tokenHash, expiresAt, revokedAt, createdAt | `userId`, `expiresAt` | Refresh-token rotation (logout/revoke support) |
-| `translations` | userId, type (`letter`/`word`/`phrase`), text, confidence, fps, latencyMs, audioUrl?, createdAt | `{userId:1, createdAt:-1}` | Translation history + dashboard stats |
-| `gestures` | label (`A`…`Z`), category (`letter`/`word`), description, difficulty, exampleVideo?, createdAt | `label` **unique**, `category` | Seeded dictionary served to the frontend |
-| `feedbacks` | userId, message, rating (1–5), createdAt | `userId` | User feedback for the report |
-
-**Why these five and no more:** YAGNI. Sessions live in JWT (stateless), model
-weights live on disk, translation history is the only real "big data" and it's
-paginated. Adding collections later is cheap; every collection now needs a
-schema + service + tests, so we start minimal.
-
----
-
-## 8. REST API Structure (API Gateway · `/api/v1`)
-
-| Method | Endpoint | Auth | Request body | Success response |
-|---|---|---|---|---|
-| POST | `/auth/register` | — | `{name, email, password}` | `201 {user}` |
-| POST | `/auth/login` | — | `{email, password}` | `{accessToken, refreshToken, user}` |
-| POST | `/auth/refresh` | refresh cookie | — | `{accessToken, refreshToken}` (rotation) |
-| POST | `/auth/logout` | ✔ | — | `204` (revokes refresh token) |
-| GET | `/users/me` | ✔ | — | `{user}` |
-| PATCH | `/users/me` | ✔ | `{name?, avatarUrl?}` | `{user}` |
-| GET | `/gestures` | — | `?category=&q=` | `{gestures[], meta}` (public) |
-| GET | `/gestures/:label` | — | — | `{gesture}` (public) |
-| POST | `/translations` | ✔ | `{type, text, confidence, fps, latencyMs}` | `201 {translation}` |
-| GET | `/translations` | ✔ | `?page=&limit=` | `{translations[], meta}` |
-| GET | `/translations/stats` | ✔ | — | `{total, byType, avgConfidence, last7days}` |
-| POST | `/feedback` | ✔ | `{message, rating}` | `201 {feedback}` |
-| GET | `/health` | — | — | `{status, uptime, version}` |
-
-**Envelope (every response):**
-
-```
-success  → { "success": true,  "data": …, "meta": … }
-failure  → { "success": false, "error": { "code": "VALIDATION_ERROR",
-                                          "message": "…", "details": […] } }
-```
-
-**Auth model:** access token = short-lived JWT (15 min) sent via `Authorization:
-Bearer` header; refresh token = long-lived (7 days) in an **httpOnly, SameSite
-cookie**, stored hashed in MongoDB for revocation. This is the OWASP-recommended
-pattern and the exact thing interviewers probe.
-
----
-
-## 9. Data Flow Diagram (end-to-end)
-
-```
- Browser                     Gateway (Express)              AI Service (FastAPI)        MongoDB
-    │                               │                              │                      │
-    │ 1. login (email+password)     │                              │                      │
-    │──────────────────────────────►│ 2. verify bcrypt hash        │                      │
-    │                               │─────────────────────────────►│                      │
-    │ ◄─────────────────────────────│ 3. access+refresh tokens     │                      │
-    │ 4. WS connect w/ JWT          │                              │                      │
-    │══════════════════════════════►│ 5. verify JWT handshake      │                      │
-    │ 6. frame (base64, ~15fps)     │ 7. POST /predict {landmarks} │                      │
-    │──────────────────────────────►│─────────────────────────────►│ 8. LSTM predict      │
-    │                               │                              │───► 9. letter+conf  │
-    │ ◄─────────────────────────────│ 10. emit "prediction" event  │                      │
-    │ ◄─────────────────────────────│ 11. emit "speech" event      │                      │
-    │ 12. auto-save word (debounced)│                              │                      │
-    │──────────────────────────────►│                              │────────────────────►│
-    │                               │                              │ 13. insert translation│
+└── Dockerfile
 ```
 
 ---
 
-## 10. Critical Flows
+## 6. MongoDB Collections (Gateway)
 
-### 10.1 API Gateway Flow
-Request → CORS → rate limiter → `notFound`/route match → `validate` (schema) →
-`auth` (if protected) → controller → service → model/DB or `ai.client` →
-`ApiResponse` → `errorHandler` on any throw. One path, every request.
-
-### 10.2 Authentication Flow
-Register: validate → hash password (bcrypt, cost 12) → create user → 201.
-Login: find by email → compare hash → issue access + refresh → set cookie.
-Refresh: verify refresh token (cookie) → check hash in DB, not revoked → rotate
-(revoke old, issue new) → 200. Logout: revoke token → 204.
-
-### 10.3 Camera Flow
-`getUserMedia` → draw to canvas → `toDataURL('image/jpeg', 0.7)` → downsample to
-~15 fps → send over WebSocket → gateway → AI. The client sends **compressed
-frames**, never raw video (raw 1080p = ~12 MB/s; compressed 640×480 jpeg ≈
-60 KB/s).
-
-### 10.4 AI Prediction Flow
-Frame → MediaPipe Hands → 21 × 3 landmarks per hand → visibility filter →
-normalise (scale/translate to make it hand-size & position invariant) → append
-to a **30-frame sliding window** (LSTM needs temporal context — a single frame
-is meaningless) → LSTM forward pass → softmax vector → argmax class +
-confidence → **threshold gate** (e.g. < 0.85 → "no prediction") → letter.
-
-### 10.5 Translation Flow
-Letter stream → `word_builder` state machine: accumulate letters, match against
-the gesture vocabulary, silence/frame gap = word boundary → completed word →
-phrase buffer → TTS engine (pyttsx3 offline) → audio bytes → browser also speaks
-via Web Speech API for zero-latency feedback.
-
-### 10.6 Database Flow
-Service → Mongoose model → connection pool (default 10) → query → lean document
-→ serialise (strip `passwordHash`) → JSON envelope. Every collection query is
-index-backed; history queries are always paginated (`?page=&limit=`).
-
-### 10.7 Error Handling Flow
-Any `throw` → `asyncHandler` catches → next(error) → `errorHandler`:
-`ApiError` → its status/code; Mongoose validation → 422; unknown → 500 + full
-log (with request id) but generic client message. **No stack traces ever reach
-the client.**
+| Collection | Key Fields | Purpose |
+|---|---|---|
+| `users` | name, email, passwordHash, role (`user`/`admin`), isEmailVerified | Authentication + profile |
+| `refreshTokens` | userId, tokenHash, expiresAt, revokedAt | Rotating refresh sessions |
+| `translations` | userId, type, text, confidence, fps, latencyMs | Saved translation history + stats |
+| `gestures` | label, category, description, difficulty | Seeded reference dictionary |
+| `feedbacks` | userId, message, rating, resolved | User feedback + moderation |
+| `notifications` | userId, title, message, read | User notifications |
+| `predictionLogs` | userId, label, engine, confidence, latencyMs | Telemetry & analytics |
+| `settings` | key / userId, value | Public + user preferences |
 
 ---
 
-## 11. Deployment Architecture
+## 7. Runtime & Critical Flows
 
-```
-DEV (now)                      PRODUCTION (target)
-┌──────────────────────────┐   ┌─────────────────────────────────────────────┐
-│ localhost:5173 frontend  │   │ Vercel/Render — React SPA                    │
-│ localhost:5000 gateway   │   │        │                                     │
-│ localhost:8000 ai-service│   │        ▼                                     │
-│ localhost:27017 MongoDB  │   │ Render/Railway — Express gateway  (2 replicas│
-│ (Docker Desktop optional)│   │        │            │                        │
-└──────────────────────────┘   │        ▼            ▼                        │
-                               │ Railway — FastAPI AI (GPU/CPU)   MongoDB Atlas│
-                               └─────────────────────────────────────────────┘
-```
-- **Dev:** two terminals (`npm run dev` + `uvicorn app.main:app --reload`) +
-  MongoDB (local or a free Atlas cluster — zero install).
-- **Prod:** gateway behind a load balancer (stateless → scale horizontally),
-  AI service on its own instance (model preloaded), MongoDB Atlas (managed,
-  backups, indexes), env vars via the host's secret manager.
-- **Why scalable:** the gateway holds no in-memory state (JWT stateless +
-  DB-backed refresh tokens) so any number of replicas can serve any client;
-  the AI service scales independently to GPU; a Redis pub/sub can later fan out
-  WebSocket events across gateway replicas — designed for it, not needed yet.
+### 7.1 Browser Recognition Flow (Primary Live Path)
+1. **Capture & Track:** `getUserMedia` video (or uploaded video) → MediaPipe `HandLandmarker` (`numHands: 1`, confidence `0.5`) → 21 3D landmarks → `OneEuroLandmarkFilter`.
+2. **Feature Extraction & Inference:** `extractAlphabetFeatures()` produces a `[1, 90]` tensor → `onnxruntime-web` WASM evaluates `alphabet_landmark_model.onnx` across **28 classes (`A–Z`, `DEL`, `SPACE`)**. If ONNX inference throws, `classifyHand()` runs as a fallback.
+3. **Policy & Deletion:** `recognitionPolicy.js` checks `confidence >= 0.65`, `margin >= 0.15`, and finger/wrist motion (`MOTION_TRANSITION_THRESHOLD = 0.075`) before advancing the stability counter (`STABLE_FRAMES_STATIC = 4`, `STABLE_FRAMES_DYNAMIC = 2`). `SPACE` appends whitespace; static `DEL` commits are suppressed in `LiveDemo.jsx`, and intentional leftward wrist swipes (`SwipeDeleteDetector`) delete the last character.
+4. **Speech Output:** When hands leave the frame for `1200 ms`, the accumulated word is finalized and spoken via browser `window.speechSynthesis`.
+
+### 7.2 Optional Gateway + AI-Service HTTP Flow
+1. **Health Probe:** On camera startup, the frontend sends a non-blocking `GET /api/v1/ai/health` probe to display `Backend Ready` vs `Local ONNX Mode`.
+2. **AI Proxy (`ai.routes.js`):** Calls to `/api/v1/ai/model-status`, `/predict`, `/predict-sequence`, `/process-frame`, and `/tts` are forwarded over HTTP via `ai.client.js` to FastAPI, preserving the `{success, data}` / `{success, error}` JSON envelope.
+3. **Gateway Auth & Error Path:** Request → CORS → rate limiter → validation → JWT `auth` (when protected) → controller → service → Mongoose/HTTP → `ApiResponse` or `errorHandler` (no stack traces exposed to clients).
 
 ---
 
-## 12. Technology Choices — Why
+## 8. Deployment & Technology Summary
 
-| Choice | Why (interview-ready answer) |
-|---|---|
-| Node + Express (gateway) | MERN-native, event-loop I/O ideal for REST/WS/DB, huge ecosystem, your existing skills |
-| FastAPI (AI service) | Async, auto OpenAPI docs, Pydantic validation, the Python ML ecosystem |
-| MongoDB + Mongoose | Flexible schema (translations grow fields), fast reads, index-backed |
-| JWT access + rotating refresh | Stateless scaling + revocable sessions (OWASP) |
-| bcrypt (cost 12) | Industry-standard adaptive password hashing |
-| MediaPipe Hands | 21 landmarks × 2 hands, ~30 fps on CPU, pre-trained, no GPU needed |
-| Keras LSTM (30-frame windows) | Standard sequence model for gesture classification; trains on a laptop |
-| WebSocket for frames, REST for CRUD | Real-time needs push; history/profile don't |
-| pydantic schemas as API contract | Every endpoint's request/response is documented and validated by default |
-
----
-
-## 13. Team Ownership Map
-
-| Member | Owns |
-|---|---|
-| Owais Alam | `ai-service` (predictor, encoder, training scripts) + model weights |
-| Niranjan M | `gateway` REST + WebSocket + auth (frontend already done) |
-| Raman Bharadwaj | CV pipeline tests, dataset prep, integration tests, latency tuning |
-
----
-
-*End of Phase 1. No implementation code was written. Awaiting confirmation
-before Phase 2 (scaffolding the Express gateway).*
+- **Frontend:** React 18, Vite, Tailwind CSS, MediaPipe Tasks Vision, ONNX Runtime Web (WASM).
+- **Gateway:** Node.js, Express, Mongoose (MongoDB Atlas in production; `mongodb-memory-server` fallback in dev), JWT + bcrypt.
+- **AI Service:** Python 3.11, FastAPI, Pydantic, TensorFlow/Keras CPU (`alphabet_landmark_model.keras` 90D model + `RuleEngine` fallback).
+- **Deploy Artifacts:** `deploy/compose.yaml`, `deploy/deploy.sh`, `deploy/ecosystem.config.js`, `deploy/nginx/`, and GitHub Actions CI (`.github/workflows/ci.yml`).
