@@ -1,11 +1,8 @@
 # ── SignSpeak AI · CI/CD ──────────────────────────────────────
 # Three parallel test jobs mirror the canonical local suites:
-#   gateway    → npm test (verify.js, 140 checks, in-memory Mongo)
-#   ai-service → smoke test (24/24 TF; 20/20 rule fallback)
-#   frontend   → production build (type-free, vite build)
-# deploy job runs on main after all three are green and builds/pulls
-# the stack on the VPS via ssh. Secrets live in GitHub → Settings →
-# Secrets and variables → Actions (repository-level).
+#   gateway    → npm test (verify.js + unit security tests, in-memory Mongo)
+#   ai-service → smoke test (25/25 TF active model + unit tests)
+#   frontend   → ONNX smoke + regression suites + vite build
 name: ci
 
 on:
@@ -13,6 +10,10 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   gateway:
@@ -25,8 +26,6 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 20, cache: npm, cache-dependency-path: backend/gateway/package-lock.json }
       - run: npm ci
-      # devDependencies included on purpose: verify.js boots an in-memory
-      # MongoDB (mongodb-memory-server) when MONGO_URI is unset.
       - run: npm test
 
   ai-service:
@@ -37,9 +36,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with: { python-version: '3.11' }
+        with: { python-version: '3.11', cache: pip, cache-dependency-path: backend/ai-service/requirements.txt }
       - run: pip install -r requirements.txt
       - run: python scripts/smoke_test.py
+      - run: python scripts/test_security_concurrency.py
 
   frontend:
     runs-on: ubuntu-latest
@@ -51,6 +51,15 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 20, cache: npm, cache-dependency-path: frontend/package-lock.json }
       - run: npm ci
+      - run: npm test
+      - run: node scripts/test-onnx-only-architecture.mjs
+      - run: node scripts/test-recognition-regression.mjs
+      - run: node scripts/test-swipe-delete-detector.mjs
+      - run: node scripts/test-del-orientation-mn.mjs
+      - run: node scripts/test-28-class-sentence.mjs
+      - run: node scripts/test-phase6-fallback.mjs
+      - run: node scripts/test-transitions.mjs
+      - run: node scripts/test-batch4-ui-fixes.mjs
       - run: npm run build
 
   deploy:
@@ -58,15 +67,21 @@ jobs:
     needs: [gateway, ai-service, frontend]
     runs-on: ubuntu-latest
     environment: production
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
       - name: Deploy over SSH
         uses: appleboy/ssh-action@v1.2.0
         with:
           host: ${{ secrets.DEPLOY_HOST }}
           username: ${{ secrets.DEPLOY_USER }}
           key: ${{ secrets.DEPLOY_SSH_KEY }}
+          script_stop: true
           script: |
-            cd "${{ secrets.APP_DIR }}"
+            set -euo pipefail
+            APP_DIR="${{ secrets.APP_DIR }}"
+            test -n "$APP_DIR"
+            cd "$APP_DIR"
             git pull --ff-only
             bash deploy/deploy.sh

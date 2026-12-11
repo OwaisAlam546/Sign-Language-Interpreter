@@ -2,13 +2,16 @@
 #  compose.yaml — SignSpeak AI production stack (optional path)
 #  Three services: gateway (Express :5000), ai-service (FastAPI
 #  :8000), web (nginx serving the built frontend + proxy /api).
-#  Mongo intentionally omitted — production uses Atlas. For local
-#  compose testing, uncomment the mongodb service and set
-#  MONGO_URI accordingly.
+#  Mongo intentionally omitted — production uses Atlas.
 #
 #  Usage:
-#    cp .env.example .env   # then fill real secrets
-#    docker compose up -d --build
+#    cp deploy/.env.production .env   # then fill real secrets
+#    docker compose -f deploy/compose.yaml up -d --build
+#    docker compose -f deploy/compose.yaml exec gateway npm run seed
+#
+#  HTTPS note: Set up an upstream TLS load balancer forwarding
+#  X-Forwarded-Proto: https, or mount certs and enable 443 in
+#  deploy/nginx/nginx.conf. Production Secure cookies + camera require HTTPS.
 # ─────────────────────────────────────────────────────────────────────────
 name: signspeak
 
@@ -22,14 +25,22 @@ services:
       - AI_HOST=0.0.0.0
       - AI_PORT=8000
       - AI_MODEL_DIR=models
-      - TTS_ENGINE=tone
-      - CORS_ORIGINS=${CLIENT_ORIGIN:-https://signspeak.example.com}
+      - AI_MODEL_NAME=${AI_MODEL_NAME:-alphabet_landmark_model.keras}
+      - TTS_ENGINE=${TTS_ENGINE:-tone}
+      - TTS_LANG=${TTS_LANG:-en}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - CORS_ORIGINS=${CORS_ORIGINS:-${CLIENT_URL:-${CLIENT_ORIGIN:-https://signspeak.example.com}}}
       - AI_MODEL_WINDOW=${AI_MODEL_WINDOW:-12}
       - AI_CONFIDENCE_THRESHOLD=${AI_CONFIDENCE_THRESHOLD:-0.55}
       - AI_SMOOTHING_ALPHA=${AI_SMOOTHING_ALPHA:-0.6}
-    volumes:
-      - ai_models:/app/models
+      - AI_INTERNAL_SECRET=${AI_INTERNAL_SECRET:-}
     networks: [signspeak]
+    mem_limit: 2g
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     restart: unless-stopped
 
   gateway:
@@ -39,51 +50,63 @@ services:
     environment:
       - NODE_ENV=production
       - PORT=5000
-      - MONGO_URI=${MONGO_URI}
-      - JWT_ACCESS_SECRET=${JWT_ACCESS_SECRET}
-      - JWT_REFRESH_SECRET=${JWT_REFRESH_SECRET}
-      - ACCESS_TOKEN_TTL=15m
-      - REFRESH_TOKEN_TTL_DAYS=7
-      - VERIFY_TOKEN_TTL=1h
-      - RESET_TOKEN_TTL=15m
-      - REQUIRE_EMAIL_VERIFICATION=true
-      - CLIENT_URL=${CLIENT_ORIGIN:-https://signspeak.example.com}
+      - MONGO_URI=${MONGO_URI:?MONGO_URI is required}
+      - JWT_ACCESS_SECRET=${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET is required}
+      - JWT_REFRESH_SECRET=${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET is required}
+      - JWT_PURPOSE_SECRET=${JWT_PURPOSE_SECRET:-}
+      - ACCESS_TOKEN_TTL=${ACCESS_TOKEN_TTL:-15m}
+      - REFRESH_TOKEN_TTL_DAYS=${REFRESH_TOKEN_TTL_DAYS:-7}
+      - VERIFY_TOKEN_TTL=${VERIFY_TOKEN_TTL:-1h}
+      - RESET_TOKEN_TTL=${RESET_TOKEN_TTL:-15m}
+      - REQUIRE_EMAIL_VERIFICATION=${REQUIRE_EMAIL_VERIFICATION:-true}
+      - CLIENT_URL=${CLIENT_URL:-${CLIENT_ORIGIN:-https://signspeak.example.com}}
       - AI_SERVICE_URL=http://ai:8000
-      - AI_TIMEOUT_MS=8000
-      - SMTP_HOST=${SMTP_HOST}
-      - SMTP_PORT=587
-      - SMTP_USER=${SMTP_USER}
-      - SMTP_PASS=${SMTP_PASS}
-      - CLOUDINARY_CLOUD_NAME=${CLOUDINARY_CLOUD_NAME}
-      - CLOUDINARY_API_KEY=${CLOUDINARY_API_KEY}
-      - CLOUDINARY_API_SECRET=${CLOUDINARY_API_SECRET}
+      - AI_TIMEOUT_MS=${AI_TIMEOUT_MS:-8000}
+      - AI_INTERNAL_SECRET=${AI_INTERNAL_SECRET:-}
+      - TRUST_PROXY=${TRUST_PROXY:-1}
+      - SMTP_HOST=${SMTP_HOST:-smtp.gmail.com}
+      - SMTP_PORT=${SMTP_PORT:-587}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASS=${SMTP_PASS:-}
+      - EMAIL_FROM=${EMAIL_FROM:-SignSpeak AI <no-reply@signspeak.example.com>}
+      - CONTACT_RECIPIENT=${CONTACT_RECIPIENT:-}
+      - SEED_ADMIN=${SEED_ADMIN:-false}
+      - ADMIN_EMAIL=${ADMIN_EMAIL:-}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
     depends_on:
       ai:
         condition: service_healthy
     networks: [signspeak]
+    mem_limit: 512m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     restart: unless-stopped
 
   web:
     build:
       context: ..
       dockerfile: deploy/nginx/Dockerfile.web
+      args:
+        VITE_AI_API_BASE: ${VITE_AI_API_BASE:-/api/v1/ai}
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api}
     image: signspeak/web:latest
     ports:
-      - '80:80' # HTTP-only container path; TLS terminates via certbot on bare metal
+      - '80:80'
+      # - '443:443' # Uncomment when mounting certs into /etc/nginx/certs
     depends_on:
       gateway:
-        condition: service_started
+        condition: service_healthy
     networks: [signspeak]
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     restart: unless-stopped
-
-#  mongo:                                  # optional local copy — OFF by default
-#    image: mongo:8
-#    volumes: [mongo_data:/data/db]
-#    networks: [signspeak]
-
-volumes:
-  ai_models:
-  mongo_data:
 
 networks:
   signspeak:
