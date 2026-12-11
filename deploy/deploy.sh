@@ -68,7 +68,7 @@ ln -sfn "$APP_DIR/.env" "$APP_DIR/backend/ai-service/.env"
 DOMAIN="$(read_env_var "$APP_DIR/.env" "DOMAIN" "${DOMAIN:-signspeak.example.com}")"
 ADMIN_EMAIL="$(read_env_var "$APP_DIR/.env" "ADMIN_EMAIL" "${ADMIN_EMAIL:-}")"
 VITE_AI_API_BASE_VAL="$(read_env_var "$APP_DIR/.env" "VITE_AI_API_BASE" "/api/v1/ai")"
-VITE_API_BASE_URL_VAL="$(read_env_var "$APP_DIR/.env" "VITE_API_BASE_URL" "/api")"
+VITE_API_BASE_URL_VAL="$(read_env_var "$APP_DIR/.env" "VITE_API_BASE_URL" "")"
 
 say "5/9  Gateway (Express) — prod deps & idempotent seed"
 cd "$APP_DIR/backend/gateway"
@@ -118,8 +118,17 @@ if command -v certbot >/dev/null && [[ "$DOMAIN" != "signspeak.example.com" ]] &
   fi
 fi
 
-curl -fsS --max-time 5 http://127.0.0.1:5000/health >/dev/null
-curl -fsS --max-time 5 http://127.0.0.1:8000/health >/dev/null
+for attempt in $(seq 1 15); do
+  if curl -fsS --max-time 5 http://127.0.0.1:5000/health >/dev/null && \
+     curl -fsS --max-time 5 http://127.0.0.1:8000/health >/dev/null; then
+    break
+  fi
+  if [[ "$attempt" -eq 15 ]]; then
+    echo "Services failed to become healthy within 30s" >&2
+    exit 1
+  fi
+  sleep 2
+done
 
 say "Done. Services healthy:"
 pm2 status
