@@ -62,7 +62,7 @@ def validate_and_convert_frame(hand: Any) -> tuple[list[float], list[list[float]
                        'hand landmarks must be a list of 21 points or 63 flat coordinates')
 
     # Flat 63 list
-    if len(hand) == _FRAME_FEATURES and all(isinstance(v, Real) for v in hand):
+    if len(hand) == _FRAME_FEATURES and all(not isinstance(v, bool) and isinstance(v, Real) for v in hand):
         flat_63: list[float] = []
         for v in hand:
             vf = float(v)
@@ -81,7 +81,7 @@ def validate_and_convert_frame(hand: Any) -> tuple[list[float], list[list[float]
             if isinstance(p, (list, tuple)) and len(p) >= _POINT_N:
                 coords = []
                 for v in p[:_POINT_N]:
-                    if not isinstance(v, Real):
+                    if isinstance(v, bool) or not isinstance(v, Real):
                         raise ApiError(400, 'INVALID_LANDMARKS', 'landmark coordinates must be numeric')
                     vf = float(v)
                     c = 0.0 if not math.isfinite(vf) else vf
@@ -92,7 +92,7 @@ def validate_and_convert_frame(hand: Any) -> tuple[list[float], list[list[float]
                 coords = []
                 for k in ('x', 'y', 'z'):
                     v = p.get(k, 0.0)
-                    if not isinstance(v, Real):
+                    if isinstance(v, bool) or not isinstance(v, Real):
                         raise ApiError(400, 'INVALID_LANDMARKS', 'dict landmark coordinates must be numeric')
                     vf = float(v)
                     c = 0.0 if not math.isfinite(vf) else vf
@@ -133,9 +133,16 @@ class FrameBuffer:
         # Validate before acquiring lock
         flat, raw = validate_and_convert_frame(hand)
 
+        ts_val: float | None = None
+        if ts is not None:
+            if isinstance(ts, bool) or not isinstance(ts, Real):
+                raise ApiError(400, 'INVALID_TIMESTAMP', 'timestamp must be a finite number')
+            ts_val = float(ts)
+            if not math.isfinite(ts_val):
+                raise ApiError(400, 'INVALID_TIMESTAMP', 'timestamp must be a finite number')
+
         with self._lock:
-            if ts is not None:
-                ts_val = float(ts)
+            if ts_val is not None:
                 if len(self._ts) > 0:
                     if ts_val < self._ts[-1]:
                         log.warning('Dropping stale frame (ts=%.4f < last_ts=%.4f)', ts_val, self._ts[-1])
@@ -147,7 +154,7 @@ class FrameBuffer:
                             return False
                 self._ts.append(ts_val)
             else:
-                self._ts.append(time.time())
+                self._ts.append(time.monotonic())
 
             self._frames.append(list(flat))
             self._raw_frames.append([list(p) for p in raw])
@@ -271,11 +278,11 @@ class SessionBuffer:
         self.pipeline._buf = self.frame_buffer
         self.pipeline._seq = self.sequence_buffer
 
-        self.created_at = time.time()
-        self.last_active = time.time()
+        self.created_at = time.monotonic()
+        self.last_active = self.created_at
 
     def touch(self) -> None:
-        self.last_active = time.time()
+        self.last_active = time.monotonic()
 
     def reset(self) -> None:
         with self.lock:
@@ -374,7 +381,7 @@ class SequenceSessionManager:
             return len(self._sessions)
 
     def _cleanup_expired_locked(self) -> int:
-        now = time.time()
+        now = time.monotonic()
         expired = [
             sid for sid, s in self._sessions.items()
             if sid != 'default' and (now - s.last_active) > self.ttl_seconds

@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Request
+from starlette.concurrency import run_in_threadpool
 
 from app.schemas import PredictSequenceRequest
 from app.utils.envelope import ok
@@ -21,5 +22,10 @@ async def predict_sequence(body: PredictSequenceRequest, request: Request) -> di
         service.reset_session(body.sessionId)
         if not body.frames or len(body.frames) == 0:
             return ok({'reset': True, 'sessionId': body.sessionId})
-    result = service.predict_sequence(body.frames, body.strategy, session_id=body.sessionId)
+    result = await run_in_threadpool(
+        service.predict_sequence,
+        body.frames,
+        body.strategy,
+        session_id=body.sessionId,
+    )
     return ok(result)

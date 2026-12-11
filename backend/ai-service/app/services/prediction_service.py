@@ -35,7 +35,7 @@ def _validate_hand(hand: Any) -> list[list[float]]:
         isinstance(hand, list)
         and len(hand) == _HAND_POINTS
         and all(isinstance(p, list) and len(p) == _POINT_N
-                and all(isinstance(v, Real) and math.isfinite(float(v)) for v in p)
+                and all(not isinstance(v, bool) and isinstance(v, Real) and math.isfinite(float(v)) for v in p)
                 for p in hand)
     )
     if not ok:
@@ -109,18 +109,45 @@ class PredictionService:
             # Ephemeral pipeline for stateless one-shot sequence requests
             pipe = self.session_manager.create_ephemeral().pipeline
 
-        result = pipe.predict_frames(hands)
-        # legacy keys the frontend already consumes
-        votes = [self._model.classify(h) for h in hands]
-        if strategy == 'average':
-            # soft-vote: weight each frame's vote by its confidence so a
-            # shaky frame counts less than a textbook one
-            score: Counter = Counter()
-            for v in votes:
-                score[v['gesture']] += v['confidence']
-            result['votes'] = dict(score)
+        if self._model.is_frame_model:
+            votes = self._model.classify_batch(hands)
+            engine_id = votes[0].get('engine', self._model.engine.id) if votes else self._model.engine.id
+            counts = Counter(v['gesture'] for v in votes)
+            if strategy == 'average':
+                score: Counter = Counter()
+                agg_probs: dict[str, float] = {}
+                for v in votes:
+                    score[v['gesture']] += v['confidence']
+                    frame_probs = v.get('probs') or {v['gesture']: v['confidence']}
+                    for lbl, prob in frame_probs.items():
+                        agg_probs[lbl] = agg_probs.get(lbl, 0.0) + float(prob)
+                avg_probs = {lbl: total / len(votes) for lbl, total in agg_probs.items()}
+                result = pipe.decide_from_probs(avg_probs, engine_id, window_size=pipe.window)
+                result['votes'] = dict(score)
+            else:
+                winner, winner_count = counts.most_common(1)[0]
+                winner_confs = [float(v['confidence']) for v in votes if v['gesture'] == winner]
+                winner_conf = sum(winner_confs) / len(winner_confs) if winner_confs else 0.0
+                maj_probs: dict[str, float] = {winner: winner_conf}
+                remaining = max(0.0, 1.0 - winner_conf)
+                other_total = len(votes) - winner_count
+                if other_total > 0 and remaining > 0.0:
+                    for lbl, cnt in counts.items():
+                        if lbl != winner:
+                            maj_probs[lbl] = remaining * (cnt / other_total)
+                result = pipe.decide_from_probs(maj_probs, engine_id, window_size=pipe.window)
+                result['votes'] = dict(counts)
         else:
-            result['votes'] = dict(Counter(v['gesture'] for v in votes))
+            result = pipe.predict_frames(hands)
+            votes = [self._model.classify(h) for h in hands]
+            if strategy == 'average':
+                score = Counter()
+                for v in votes:
+                    score[v['gesture']] += v['confidence']
+                result['votes'] = dict(score)
+            else:
+                result['votes'] = dict(Counter(v['gesture'] for v in votes))
+
         result['strategy'] = strategy
         result['frameCount'] = len(frames)
         result['perFrame'] = [
@@ -136,12 +163,15 @@ class PredictionService:
     # ── streaming (per-frame, session-aware) ────────────────────
     def stream(self, hand: list[list[float]], session_id: Optional[str] = None, ts: Optional[float] = None) -> dict:
         validated = _validate_hand(hand)
+        if session_id is not None and not session_id.strip():
+            raise ApiError(400, 'INVALID_SESSION_ID', 'sessionId cannot be blank')
         session = self.session_manager.get_or_create(session_id)
-        res = session.pipeline.stream(validated, ts=ts)
+        with session.lock:
+            res = session.pipeline.stream(validated, ts=ts)
         if session_id:
             res['sessionId'] = session_id
         return res
 
     def reset_session(self, session_id: Optional[str] = None) -> bool:
-        sid = (session_id or 'default').strip()
+        sid = (session_id or 'default').strip() or 'default'
         return self.session_manager.reset(sid)

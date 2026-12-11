@@ -17,8 +17,10 @@
 from __future__ import annotations
 
 import base64
+import binascii
 import logging
 import math
+import threading
 import time
 from numbers import Real
 from typing import Any, Optional
@@ -26,6 +28,9 @@ from typing import Any, Optional
 from app.utils.envelope import ApiError
 
 log = logging.getLogger('app')
+
+_MAX_IMAGE_BYTES = 1_500_000
+_MAX_IMAGE_DIM = 4096
 
 # Official MediaPipe hand topology — 21 landmarks, 21 connections.
 # (thumb chain, four finger chains, palm cross-links, wrist seam.)
@@ -48,7 +53,7 @@ def _normalize_hand(hand: Any) -> list[list[float]]:
         isinstance(hand, list)
         and len(hand) == _HAND_POINTS
         and all(isinstance(p, list) and len(p) == _POINT_N
-                and all(isinstance(v, Real) and math.isfinite(float(v)) for v in p)
+                and all(not isinstance(v, bool) and isinstance(v, Real) and math.isfinite(float(v)) for v in p)
                 for p in hand)
     )
     if not ok:
@@ -79,12 +84,13 @@ def _mirror(landmarks: list[list[float]]) -> list[list[float]]:
 class HandPipeline:
     def __init__(self, model) -> None:
         self._model = model
+        self._lock = threading.Lock()
         self._mp_hands = None
         try:
             import mediapipe as mp  # type: ignore  (optional dependency)
 
             self._mp_hands = mp.solutions.hands.Hands(
-                static_image_mode=False,
+                static_image_mode=True,
                 max_num_hands=2,
                 min_detection_confidence=0.5,
                 min_tracking_confidence=0.5,
@@ -98,17 +104,29 @@ class HandPipeline:
         self._fps = 0.0
         self._fps_alpha = 0.2  # exponential moving average weight
 
+    def close(self) -> None:
+        with self._lock:
+            if self._mp_hands is not None:
+                try:
+                    self._mp_hands.close()
+                except Exception as exc:
+                    log.debug('Failed closing mediapipe Hands: %s', exc)
+                finally:
+                    self._mp_hands = None
+
     # ── telemetry ──────────────────────────────────────────────
     @property
     def fps(self) -> float:
-        return round(self._fps, 1)
+        with self._lock:
+            return round(self._fps, 1)
 
     def _tick_fps(self) -> None:
-        now = time.perf_counter()
-        dt = max(now - self._last_t, 1e-4)
-        self._last_t = now
-        instant = 1.0 / dt
-        self._fps = self._fps_alpha * instant + (1 - self._fps_alpha) * self._fps
+        with self._lock:
+            now = time.perf_counter()
+            dt = max(now - self._last_t, 1e-4)
+            self._last_t = now
+            instant = 1.0 / dt
+            self._fps = self._fps_alpha * instant + (1 - self._fps_alpha) * self._fps
 
     @property
     def tracker(self) -> str:
@@ -131,17 +149,32 @@ class HandPipeline:
                            'enable server-side frame detection')
         try:
             import cv2  # type: ignore  (optional dependency)
+            import numpy as np
         except Exception:
             raise ApiError(501, 'IMAGE_DECODE_UNAVAILABLE',
                            'install opencv-python-headless to decode image frames')
 
-        raw = base64.b64decode(image_b64)
-        frame = cv2.imdecode(__import__('numpy').frombuffer(raw, 'u1'), cv2.IMREAD_COLOR)
+        payload = image_b64.split(',', 1)[1] if image_b64.startswith('data:') and ',' in image_b64 else image_b64
+        try:
+            raw = base64.b64decode(payload, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise ApiError(400, 'INVALID_IMAGE', 'image must be valid base64 data') from exc
+
+        if not raw or len(raw) > _MAX_IMAGE_BYTES:
+            raise ApiError(400, 'INVALID_IMAGE', f'decoded image exceeds {_MAX_IMAGE_BYTES} byte limit')
+
+        frame = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
         if frame is None:
             raise ApiError(400, 'INVALID_IMAGE', 'image bytes did not decode')
+        h, w = frame.shape[:2]
+        if h <= 0 or w <= 0 or h > _MAX_IMAGE_DIM or w > _MAX_IMAGE_DIM:
+            raise ApiError(400, 'IMAGE_TOO_LARGE', f'image dimensions exceed {_MAX_IMAGE_DIM}px limit')
 
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        results = self._mp_hands.process(rgb)
+        with self._lock:
+            if self._mp_hands is None:
+                raise ApiError(501, 'MEDIAPIPE_UNAVAILABLE', 'mediapipe tracker unavailable')
+            results = self._mp_hands.process(rgb)
 
         hands: list[dict] = []
         for i, hand_lms in enumerate(results.multi_hand_landmarks or []):
@@ -156,6 +189,7 @@ class HandPipeline:
                 'handednessScore': round(handedness.score, 4) if handedness else None,
                 'label': prediction['label'],
                 'confidence': prediction['confidence'],
+                'engine': prediction['engine'],
                 'bbox': _bbox(points),
             })
         return hands
@@ -167,8 +201,8 @@ class HandPipeline:
 
         if image:
             detected = self._detect_image(image)
-            engine = 'mediapipe'
-        elif hands:
+            engine = detected[0]['engine'] if detected else ('mediapipe' if self._mp_hands else self._model.engine.id)
+        elif hands is not None and len(hands) > 0:
             detected = []
             for hand in hands:
                 points = _normalize_hand(hand)

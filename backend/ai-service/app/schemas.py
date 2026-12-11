@@ -7,20 +7,54 @@
 #  ─────────────────────────────────────────────────────────────
 from __future__ import annotations
 
-from typing import Literal, Optional
+import math
+from numbers import Real
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
+
+
+def _ensure_finite_point(pt: Any) -> None:
+    if not isinstance(pt, (list, tuple)) or len(pt) != 3:
+        raise ValueError('each point must be [x, y, z]')
+    for v in pt:
+        if isinstance(v, bool) or not isinstance(v, Real) or not math.isfinite(float(v)):
+            raise ValueError('landmark coordinates must be finite numbers')
+
+
+def _contains_bool(obj: Any) -> bool:
+    if isinstance(obj, bool):
+        return True
+    if isinstance(obj, (list, tuple)):
+        return any(_contains_bool(item) for item in obj)
+    return False
 
 
 class PredictRequest(BaseModel):
     """POST /predict — one hand, either from the client or the server
     camera."""
 
-    landmarks: Optional[list[list[float]]] = None   # 21 × [x, y, z]
+    landmarks: Optional[list[list[float]]] = Field(default=None, max_length=63)   # 21 × [x, y, z]
     capture: bool = False                           # pull a camera frame instead
     sampleId: Optional[str] = Field(default=None, max_length=80)
     isLeftHand: bool = False
     sessionId: Optional[str] = Field(default=None, max_length=128)
+
+    @field_validator('landmarks', mode='before')
+    @classmethod
+    def _reject_bool_landmarks(cls, value: Any) -> Any:
+        if _contains_bool(value):
+            raise ValueError('landmark coordinates must be finite numbers, not booleans')
+        return value
+
+    @field_validator('landmarks')
+    @classmethod
+    def _landmarks_finite(cls, value: Optional[list[list[float]]]) -> Optional[list[list[float]]]:
+        if value is not None:
+            for pt in value:
+                if any(not math.isfinite(float(v)) for v in pt):
+                    raise ValueError('landmark coordinates must be finite numbers')
+        return value
 
 
 class PredictSequenceRequest(BaseModel):
@@ -31,11 +65,22 @@ class PredictSequenceRequest(BaseModel):
     sessionId: Optional[str] = Field(default=None, max_length=128)
     reset: bool = False
 
+    @field_validator('frames', mode='before')
+    @classmethod
+    def _reject_bool_frames(cls, value: Any) -> Any:
+        if _contains_bool(value):
+            raise ValueError('landmark coordinates must be finite numbers, not booleans')
+        return value
+
     @field_validator('frames')
     @classmethod
     def _frame_shape(cls, frames: list[list[list[float]]]) -> list[list[list[float]]]:
-        if frames and any(len(f) != 21 or any(len(p) != 3 for p in f) for f in frames):
-            raise ValueError('every frame must be 21 points of [x, y, z]')
+        if frames:
+            for frame in frames:
+                if len(frame) != 21:
+                    raise ValueError('every frame must be 21 points of [x, y, z]')
+                for pt in frame:
+                    _ensure_finite_point(pt)
         return frames
 
 
@@ -49,13 +94,36 @@ class ProcessFrameRequest(BaseModel):
 
     mirror=True flips the horizontal axis (selfie-style preview).
     """
-    image: Optional[str] = None
+    image: Optional[str] = Field(default=None, max_length=2_000_000)
     hands: Optional[list[list[list[float]]]] = Field(default=None, max_length=4)
     mirror: bool = False
+
+    @field_validator('hands', mode='before')
+    @classmethod
+    def _reject_bool_hands(cls, value: Any) -> Any:
+        if _contains_bool(value):
+            raise ValueError('landmark coordinates must be finite numbers, not booleans')
+        return value
+
+    @field_validator('hands')
+    @classmethod
+    def _hands_finite(cls, hands: Optional[list[list[list[float]]]]) -> Optional[list[list[list[float]]]]:
+        if hands is not None:
+            for hand in hands:
+                if len(hand) > 21:
+                    raise ValueError('hand cannot contain more than 21 points')
+                for pt in hand:
+                    _ensure_finite_point(pt)
+        return hands
 
 
 class TTSRequest(BaseModel):
     """POST /text-to-speech — message → audio blob (base64)."""
 
     text: str = Field(min_length=1, max_length=500)
-    lang: str = Field(default='en', max_length=8)
+    lang: str = Field(
+        default='en',
+        min_length=2,
+        max_length=8,
+        pattern=r'^[a-zA-Z]{2,3}(?:-[a-zA-Z]{2,4})?$',
+    )

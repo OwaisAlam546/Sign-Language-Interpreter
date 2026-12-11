@@ -14,6 +14,7 @@ class ApiError(Exception):
     def __init__(self, status: int, code: str, message: str):
         self.status = status
         self.code = code
+        self.message = message
         super().__init__(message)
 
 
@@ -23,8 +24,3 @@ def ok(data: dict | list | None = None, meta: dict | None = None) -> dict:
     if meta is not None:
         body['meta'] = meta
     return body
-
-
-def err(status: int, code: str, message: str) -> dict:
-    """Error envelope — used by the handlers in main.py."""
-    return {'success': False, 'error': {'code': code, 'message': message}}

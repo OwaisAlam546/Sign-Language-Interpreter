@@ -49,7 +49,7 @@ class InferencePipeline:
     def _normalize(probs: dict[str, float]) -> dict[str, float]:
         clean = {}
         for k, v in probs.items():
-            if not isinstance(v, (int, float)) or not math.isfinite(v) or v < 0:
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v < 0:
                 continue
             clean[k] = float(v)
         if not clean:
@@ -127,6 +127,30 @@ class InferencePipeline:
                 'recentAgreement': agree}
 
     # ── one-shot (offline sequence) ───────────────────────────
+    def decide_from_probs(self, probs: dict[str, float], engine_id: str,
+                          window_size: int, latency_ms: float = 0.0) -> dict[str, Any]:
+        with self._lock:
+            decision = self._decide(probs)
+            gated = self._apply_gates(decision, temporal=False)
+            return {
+                'gesture': gated['gesture'],
+                'confidence': gated['confidence'],
+                'type': gated['type'],
+                'threshold': decision['threshold'],
+                'belowThreshold': decision['belowThreshold'],
+                'margin': decision['margin'],
+                'ambiguous': decision['ambiguous'],
+                'scoresTop3': decision['scoresTop3'],
+                'windowSize': window_size,
+                'smoothed': False,
+                'displayed': gated['displayed'],
+                'stable': gated['stable'],
+                'recentAgreement': gated['recentAgreement'],
+                'engine': engine_id,
+                'fallbackUsed': engine_id == 'rule',
+                'latencyMs': latency_ms,
+            }
+
     def predict_frames(self, frames: list[list[list[float]]]) -> dict[str, Any]:
         """Full window → one decision. Used by /predict-sequence."""
         with self._lock:
@@ -143,27 +167,8 @@ class InferencePipeline:
                     probs = {'UNKNOWN': conf}
                 else:
                     probs = {g: conf, 'UNKNOWN': max(0.0, 1.0 - conf)}
-            decision = self._decide(probs)
-            gated = self._apply_gates(decision, temporal=False)
             engine_id = result.get('engine', self._model.engine.id)
-            return {
-                'gesture': gated['gesture'],
-                'confidence': gated['confidence'],
-                'type': gated['type'],
-                'threshold': decision['threshold'],
-                'belowThreshold': decision['belowThreshold'],
-                'margin': decision['margin'],
-                'ambiguous': decision['ambiguous'],
-                'scoresTop3': decision['scoresTop3'],
-                'windowSize': len(window),
-                'smoothed': False,
-                'displayed': gated['displayed'],
-                'stable': gated['stable'],
-                'recentAgreement': gated['recentAgreement'],
-                'engine': engine_id,
-                'fallbackUsed': engine_id == 'rule',
-                'latencyMs': latency_ms,
-            }
+            return self.decide_from_probs(probs, engine_id, len(window), latency_ms)
 
     # ── streaming (per-frame, live demo) ──────────────────────
     def stream(self, hand: list[list[float]], ts: Optional[float] = None) -> dict[str, Any]:

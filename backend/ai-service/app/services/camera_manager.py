@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 from typing import Any, Optional
 
 from app.config import settings
@@ -42,15 +43,27 @@ class OpenCVCamera(CameraSource):
 
     def open(self) -> None:
         import cv2
-        self._cap = cv2.VideoCapture(self.index)
+        cap = cv2.VideoCapture(self.index)
+        if cap is None or not cap.isOpened():
+            if cap is not None:
+                cap.release()
+            self._cap = None
+            log.warning('camera %s failed to open — server capture inactive', self.index)
+            return
+        self._cap = cap
         log.info('opened camera %s', self.index)
 
     def close(self) -> None:
         if self._cap is not None:
-            self._cap.release()
+            try:
+                self._cap.release()
+            finally:
+                self._cap = None
 
     def read_frame(self) -> Optional[list[list[float]]]:
-        ok, frame = self._cap.read()
+        if self._cap is None or not self._cap.isOpened():
+            return None
+        ok, _frame = self._cap.read()
         if not ok:
             return None
         # Real MediaPipe hand-layout extraction lives in the CV service
@@ -79,9 +92,10 @@ class SimulatedCamera(CameraSource):
 
 
 class CameraManager:
-    """Picks the best available source and hands out frames."""
+    """Thread-safe wrapper picking the best available source and handing out frames."""
 
     def __init__(self, index: int):
+        self._lock = threading.RLock()
         self._source: CameraSource = self._build(index)
 
     def _build(self, index: int) -> CameraSource:
@@ -93,22 +107,27 @@ class CameraManager:
             return SimulatedCamera()
 
     def open(self) -> None:
-        self._source.open()
+        with self._lock:
+            self._source.open()
 
     def close(self) -> None:
-        self._source.close()
+        with self._lock:
+            self._source.close()
 
     def read_frame(self) -> Optional[list[list[float]]]:
-        frame = self._source.read_frame()
-        if frame is None and isinstance(self._source, OpenCVCamera):
-            # Server-side landmark extraction isn't wired yet (the browser
-            # MediaPipe is the primary source) — engage the deterministic
-            # demo source so capture semantics stay alive on any box.
-            log.info('server capture returned nothing — switching to simulated camera')
-            self._source.close()
-            self._source = SimulatedCamera()
+        with self._lock:
             frame = self._source.read_frame()
-        return frame
+            if frame is None and isinstance(self._source, OpenCVCamera):
+                # Server-side landmark extraction isn't wired yet (the browser
+                # MediaPipe is the primary source) — engage the deterministic
+                # demo source so capture semantics stay alive on any box.
+                log.info('server capture returned nothing — switching to simulated camera')
+                self._source.close()
+                self._source = SimulatedCamera()
+                self._source.open()
+                frame = self._source.read_frame()
+            return frame
 
     def status(self) -> dict[str, Any]:
-        return {'source': self._source.__class__.__name__}
+        with self._lock:
+            return {'source': self._source.__class__.__name__}

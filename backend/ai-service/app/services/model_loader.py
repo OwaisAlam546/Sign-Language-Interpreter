@@ -33,6 +33,9 @@ class BaseEngine:
     def classify(self, hand: list[list[float]]) -> dict[str, Any]:
         raise NotImplementedError
 
+    def classify_batch(self, hands: list[list[list[float]]]) -> list[dict[str, Any]]:
+        return [self.classify(h) for h in hands]
+
     def predict_window(self, window: list[list[float]]) -> dict[str, Any]:
         raise NotImplementedError
 
@@ -139,7 +142,10 @@ class KerasEngine(BaseEngine):
 
         try:
             from keras.models import load_model
-            self._model = load_model(path)
+            try:
+                self._model = load_model(path, safe_mode=True)
+            except TypeError:
+                self._model = load_model(path)
         except ImportError as exc:
             raise ApiError(503, 'MODEL_RUNTIME_MISSING',
                            'tensorflow not installed — pip install tensorflow') from exc
@@ -179,6 +185,8 @@ class KerasEngine(BaseEngine):
         if not self._model.outputs:
             raise ApiError(500, 'INVALID_MODEL_OUTPUT', f'Model {self._path.name} defines no output tensor')
         out_shape = tuple(self._model.outputs[0].shape)
+        if not out_shape or out_shape[-1] is None:
+            raise ApiError(500, 'INVALID_MODEL_OUTPUT', f'Model {self._path.name} defines dynamic output dimension')
         output_classes = int(out_shape[-1])
 
         if len(self._labels) != output_classes:
@@ -229,35 +237,97 @@ class KerasEngine(BaseEngine):
             'engine': 'tensorflow',
         }
 
+    def classify_batch(self, hands: list[list[list[float]]], is_left_hand: bool = False) -> list[dict[str, Any]]:
+        if not hands:
+            return []
+        if self._input_mode == 'sequence':
+            return [self.classify(h, is_left_hand=is_left_hand) for h in hands]
+
+        if self._feature_dim == 90:
+            batch = np.asarray(
+                [extract_alphabet_features(h, is_left_hand=is_left_hand) for h in hands],
+                dtype=np.float32,
+            )
+        else:
+            batch = np.asarray(
+                [np.asarray(h, dtype=np.float32).flatten() for h in hands],
+                dtype=np.float32,
+            )
+        np.nan_to_num(batch, copy=False, nan=0.0, posinf=0.0, neginf=0.0)
+        preds = self._model.predict(batch, verbose=0)
+        results: list[dict[str, Any]] = []
+        for pred in preds:
+            idx = int(pred.argmax())
+            results.append({
+                'gesture': self._labels[idx],
+                'confidence': float(pred.max()),
+                'probs': {self._labels[i]: float(p) for i, p in enumerate(pred)},
+                'engine': 'tensorflow',
+            })
+        return results
+
     def predict_window(self, window: list[list[float]]) -> dict[str, Any]:
         """A (W, features) window -> softmax probabilities -> label."""
-        if self._input_mode == 'frame':
-            # Frame models judge single frames; soft-vote over window frames
-            probs_list = []
-            for row in window:
-                h = [row[j * 3:(j + 1) * 3] for j in range(21)] if len(row) == 63 else row
-                res = self.classify(h)
-                probs = res.get('probs') or {res['gesture']: res['confidence']}
-                probs_list.append(probs)
-
-            by_label: dict[str, float] = {}
-            for p in probs_list:
-                for k, v in p.items():
-                    by_label[k] = by_label.get(k, 0.0) + v
-            winner = max(by_label, key=by_label.get)
-            confidence = round(by_label[winner] / len(probs_list), 4)
+        if not window:
             return {
-                'gesture': winner,
-                'confidence': confidence,
-                'probs': {k: v / len(probs_list) for k, v in by_label.items()},
+                'gesture': 'UNKNOWN',
+                'confidence': 0.0,
+                'probs': {'UNKNOWN': 0.0},
                 'engine': 'tensorflow',
             }
 
-        batch = np.asarray(window, dtype=np.float32)
-        if batch.ndim == 3 and batch.shape[1] == 21 and batch.shape[2] == 3:
-            batch = batch.reshape((batch.shape[0], 63))
-        if batch.ndim == 2:
-            batch = batch[np.newaxis, ...]
+        if self._input_mode == 'frame':
+            if self._feature_dim == 90:
+                feats = [
+                    extract_alphabet_features(
+                        [row[j * 3:(j + 1) * 3] for j in range(21)]
+                        if isinstance(row, (list, tuple)) and len(row) == 63
+                        else row
+                    )
+                    for row in window
+                ]
+                batch = np.asarray(feats, dtype=np.float32)
+            else:
+                rows = [
+                    np.asarray(row, dtype=np.float32).flatten()
+                    for row in window
+                ]
+                batch = np.asarray(rows, dtype=np.float32)
+
+            if batch.ndim != 2 or batch.shape[1] != self._feature_dim:
+                raise ApiError(400, 'INVALID_FEATURE_DIM',
+                               f'Expected feature dimension {self._feature_dim}, got shape {batch.shape}')
+
+            np.nan_to_num(batch, copy=False, nan=0.0, posinf=0.0, neginf=0.0)
+            preds = self._model.predict(batch, verbose=0)
+            mean_probs = np.mean(preds, axis=0)
+            idx = int(mean_probs.argmax())
+            return {
+                'gesture': self._labels[idx],
+                'confidence': round(float(mean_probs[idx]), 4),
+                'probs': {self._labels[i]: float(p) for i, p in enumerate(mean_probs)},
+                'engine': 'tensorflow',
+            }
+
+        if self._feature_dim == 90:
+            raw_seq = np.asarray(window, dtype=np.float32)
+            if raw_seq.ndim == 3 and raw_seq.shape[1] == 21 and raw_seq.shape[2] == 3:
+                batch = np.asarray([extract_alphabet_features(f) for f in raw_seq], dtype=np.float32)[np.newaxis, ...]
+            elif raw_seq.ndim == 2 and raw_seq.shape[1] == 63:
+                batch = np.asarray(
+                    [extract_alphabet_features([r[j * 3:(j + 1) * 3] for j in range(21)]) for r in raw_seq],
+                    dtype=np.float32,
+                )[np.newaxis, ...]
+            elif raw_seq.ndim == 2:
+                batch = raw_seq[np.newaxis, ...]
+            else:
+                batch = raw_seq
+        else:
+            batch = np.asarray(window, dtype=np.float32)
+            if batch.ndim == 3 and batch.shape[1] == 21 and batch.shape[2] == 3:
+                batch = batch.reshape((batch.shape[0], 63))
+            if batch.ndim == 2:
+                batch = batch[np.newaxis, ...]
         if batch.ndim != 3:
             raise ApiError(400, 'INVALID_TENSOR_SHAPE', f'Expected rank 3 tensor (batch, window, features), got rank {batch.ndim}')
 
@@ -292,7 +362,7 @@ class KerasEngine(BaseEngine):
             'engine': 'tensorflow',
             'loaded': True,
             'modelName': self._path.name,
-            'modelPath': str(self._path),
+            'modelPath': self._path.name,
             'inputMode': self._input_mode,
             'isFrameModel': self.is_frame_model,
             'inputShape': [int(d) if d is not None else None for d in self._model.inputs[0].shape],
@@ -335,30 +405,37 @@ class ModelManager:
     # ── explicit resolution & loading ─────────────────────────
     def _resolve_target_model(self) -> tuple[Path, list[str]] | None:
         """Resolves target model based on explicit configuration hierarchy:
-        1. Exact configured path (model_path)
-        2. Configured model filename in model_dir (model_name)
+        1. Exact configured path (model_path, strictly confined within model_dir)
+        2. Configured model filename in model_dir (model_name, strictly confined within model_dir)
         3. Designated default model (alphabet_landmark_model.keras)
         4. First valid non-LSTM candidate in model_dir
         """
+        base_dir = self.model_dir.resolve()
+
         if self.configured_model_path:
             p = Path(self.configured_model_path)
-            if not p.is_absolute():
-                p = self.model_dir / p
-            if not p.exists():
-                log.error('Configured model path does not exist: %s', p)
+            resolved = (p if p.is_absolute() else (base_dir / p)).resolve()
+            if not resolved.is_relative_to(base_dir):
+                log.error('Rejected configured model path outside model_dir: %s', self.configured_model_path)
                 return None
-            return p, self._resolve_labels(p)
+            if not resolved.is_file():
+                log.error('Configured model path does not exist: %s', resolved.name)
+                return None
+            return resolved, self._resolve_labels(resolved)
 
         if self.configured_model_name:
-            p = self.model_dir / self.configured_model_name
-            if not p.exists():
-                log.error('Configured model name does not exist in %s: %s', self.model_dir, self.configured_model_name)
+            resolved = (base_dir / self.configured_model_name).resolve()
+            if not resolved.is_relative_to(base_dir):
+                log.error('Rejected configured model name outside model_dir: %s', self.configured_model_name)
                 return None
-            return p, self._resolve_labels(p)
+            if not resolved.is_file():
+                log.error('Configured model name does not exist in model_dir: %s', self.configured_model_name)
+                return None
+            return resolved, self._resolve_labels(resolved)
 
         # Designated active default: alphabet_landmark_model.keras
-        default_model = self.model_dir / 'alphabet_landmark_model.keras'
-        if default_model.exists():
+        default_model = base_dir / 'alphabet_landmark_model.keras'
+        if default_model.is_file():
             return default_model, self._resolve_labels(default_model)
 
         # Candidate scan strictly for .keras and .h5 (filtering out archived LSTM models)
@@ -419,6 +496,11 @@ class ModelManager:
     # ── public facade ─────────────────────────────────────────
     def classify(self, hand: list[list[float]], is_left_hand: bool = False) -> dict[str, Any]:
         return self.engine.classify(hand, is_left_hand=is_left_hand)
+
+    def classify_batch(self, hands: list[list[list[float]]], is_left_hand: bool = False) -> list[dict[str, Any]]:
+        if self.engine.id == 'tensorflow':
+            return self.engine.classify_batch(hands, is_left_hand=is_left_hand)
+        return self.engine.classify_batch(hands)
 
     def predict_window(self, window: list[list[float]]) -> dict[str, Any]:
         result = self.engine.predict_window(window)

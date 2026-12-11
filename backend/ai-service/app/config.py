@@ -1,9 +1,10 @@
 # ─────────────────────────────────────────────────────────────
 #  config.py — AI service configuration
 #  Single source of truth for everything environment-specific.
-#  Values come from .env (never committed) or sane defaults.
-#  ─────────────────────────────────────────────────────────────
+#  Values come from .env (never committed) or validated defaults.
+# ─────────────────────────────────────────────────────────────
 import os
+import math
 from pathlib import Path
 from dataclasses import dataclass, field
 
@@ -16,57 +17,97 @@ load_dotenv(_BASE_DIR / '.env')
 
 def _cors_list(raw: str) -> list[str]:
     """'*' or a comma-separated origin list."""
-    if raw == '*':
+    if raw.strip() == '*':
         return ['*']
-    return [o.strip() for o in raw.split(',') if o.strip()]
+    return [o.strip().rstrip('/') for o in raw.split(',') if o.strip()]
 
 
 def _resolve_dir(raw: str | None, base: Path) -> Path:
     """Resolve directory path; relative paths are anchored to the service base dir."""
-    if not raw:
-        return base / 'models'
-    p = Path(raw)
-    return p if p.is_absolute() else (base / p)
+    if not raw or not raw.strip():
+        return (base / 'models').resolve()
+    p = Path(raw.strip())
+    return (p if p.is_absolute() else (base / p)).resolve()
+
+
+def _env_int(name: str, default: int, lo: int, hi: int) -> int:
+    raw = os.getenv(name, str(default)).strip()
+    try:
+        val = int(raw)
+    except ValueError as exc:
+        raise ValueError(f'Invalid integer env var {name}={raw!r}') from exc
+    if not (lo <= val <= hi):
+        raise ValueError(f'Env var {name}={val} out of range [{lo}, {hi}]')
+    return val
+
+
+def _env_float(name: str, default: float, lo: float, hi: float) -> float:
+    raw = os.getenv(name, str(default)).strip()
+    try:
+        val = float(raw)
+    except ValueError as exc:
+        raise ValueError(f'Invalid float env var {name}={raw!r}') from exc
+    if not math.isfinite(val) or not (lo <= val <= hi):
+        raise ValueError(f'Env var {name}={val} out of range [{lo}, {hi}]')
+    return val
+
+
+def _env_log_level(default: str = 'INFO') -> str:
+    level = os.getenv('LOG_LEVEL', default).strip().upper()
+    if level not in ('DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'):
+        return default
+    return level
 
 
 @dataclass
 class Settings:
     host: str = field(default_factory=lambda: os.getenv('AI_HOST', '0.0.0.0'))
-    port: int = field(default_factory=lambda: int(os.getenv('AI_PORT', '8000')))
+    port: int = field(default_factory=lambda: _env_int('AI_PORT', 8000, 1, 65535))
     # Where trained weights live — anchored to _BASE_DIR so it works from any CWD
     model_dir: Path = field(
         default_factory=lambda: _resolve_dir(os.getenv('AI_MODEL_DIR'), _BASE_DIR)
     )
-    # Explicit model selection: AI_MODEL_NAME or AI_MODEL_PATH
+    # Explicit model selection: AI_MODEL_NAME or AI_MODEL_PATH (confined to model_dir)
     model_name: str | None = field(
-        default_factory=lambda: os.getenv('AI_MODEL_NAME', 'alphabet_landmark_model.keras')
+        default_factory=lambda: os.getenv('AI_MODEL_NAME', 'alphabet_landmark_model.keras').strip() or None
     )
     model_path: Path | None = field(
-        default_factory=lambda: Path(os.getenv('AI_MODEL_PATH')) if os.getenv('AI_MODEL_PATH') else None
+        default_factory=lambda: Path(os.getenv('AI_MODEL_PATH').strip()) if os.getenv('AI_MODEL_PATH', '').strip() else None
     )
     # tone = offline synthesized WAV fallback (zero dependencies)
     # gtts = real neural TTS (needs `pip install gTTS` + internet)
-    tts_engine: str = field(default_factory=lambda: os.getenv('TTS_ENGINE', 'tone'))
-    tts_lang: str = field(default_factory=lambda: os.getenv('TTS_LANG', 'en'))
+    tts_engine: str = field(default_factory=lambda: os.getenv('TTS_ENGINE', 'tone').strip().lower())
+    tts_lang: str = field(default_factory=lambda: os.getenv('TTS_LANG', 'en').strip())
     cors_origins: list[str] = field(
         default_factory=lambda: _cors_list(os.getenv('CORS_ORIGINS', '*'))
     )
-    log_level: str = field(default_factory=lambda: os.getenv('LOG_LEVEL', 'INFO'))
+    log_level: str = field(default_factory=_env_log_level)
     # Camera index used by the optional OpenCV capture path
-    camera_index: int = field(default_factory=lambda: int(os.getenv('CAMERA_INDEX', '0')))
-    # ── Phase 8: TensorFlow inference tuning ───────────────────
-    model_window: int = field(default_factory=lambda: int(os.getenv('AI_MODEL_WINDOW', '12')))
+    camera_index: int = field(default_factory=lambda: _env_int('CAMERA_INDEX', 0, 0, 16))
+    # ── Inference tuning ───────────────────────────────────────
+    model_window: int = field(default_factory=lambda: _env_int('AI_MODEL_WINDOW', 12, 2, 120))
     confidence_threshold: float = field(
-        default_factory=lambda: float(os.getenv('AI_CONFIDENCE_THRESHOLD', '0.55')))
+        default_factory=lambda: _env_float('AI_CONFIDENCE_THRESHOLD', 0.55, 0.0, 1.0)
+    )
     smoothing_alpha: float = field(
-        default_factory=lambda: float(os.getenv('AI_SMOOTHING_ALPHA', '0.6')))
+        default_factory=lambda: _env_float('AI_SMOOTHING_ALPHA', 0.6, 0.0, 1.0)
+    )
     version: str = '0.1.0'
     service_name: str = 'signspeak-ai'
+    internal_secret: str | None = field(
+        default_factory=lambda: os.getenv('AI_INTERNAL_SECRET', '').strip() or None
+    )
+    max_body_bytes: int = field(
+        default_factory=lambda: _env_int('AI_MAX_BODY_BYTES', 2_500_000, 65_536, 10_000_000)
+    )
 
-    def reload(self) -> 'Settings':
-        """Re-read .env (used by tests / hot reload)."""
+    @classmethod
+    def reload(cls) -> 'Settings':
+        """Re-read .env and refresh module settings."""
+        global settings
         load_dotenv(_BASE_DIR / '.env', override=True)
-        return Settings()
+        settings = cls()
+        return settings
 
 
 settings = Settings()

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Request
+from starlette.concurrency import run_in_threadpool
 
 from app.schemas import TTSRequest
 from app.utils.envelope import ok
@@ -16,4 +17,5 @@ router = APIRouter()
 @router.post('/text-to-speech')
 async def text_to_speech(body: TTSRequest, request: Request) -> dict:
     tts = request.app.state.tts
-    return ok(tts.synthesize(body.text, body.lang))
+    result = await run_in_threadpool(tts.synthesize, body.text, body.lang)
+    return ok(result)

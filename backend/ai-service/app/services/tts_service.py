@@ -29,7 +29,9 @@ _FADE_MS = 40.0            # attack/release ramp per note
 
 def _note_freq(char: str, index: int) -> float:
     """Deterministic pitch: character → semitone over two octaves."""
-    step = (ord(char.upper()) - 65) % 12            # wrap into a 12-note scale
+    upper = char.upper()
+    code = ord(upper[0]) if upper else ord(char)
+    step = (code - 65) % 12                        # wrap into a 12-note scale
     octave = (index * 7) % 2                        # bounce between two octaves
     return 220.0 * (2 ** ((step + 12 * octave) / 12.0))
 
@@ -71,7 +73,11 @@ class TTSManager:
     """Engine-agnostic entry point (singleton, built at startup)."""
 
     def __init__(self, engine: str = 'tone'):
-        self.engine = engine
+        normalized = (engine or 'tone').strip().lower()
+        if normalized not in ('tone', 'gtts'):
+            log.warning('Unsupported TTS engine %r — falling back to tone', engine)
+            normalized = 'tone'
+        self.engine = normalized
 
     def synthesize(self, text: str, lang: str = 'en') -> dict:
         if not text or not text.strip():
@@ -102,7 +108,12 @@ class TTSManager:
                            'pip install gTTS to use the gtts engine') from exc
         start = _time.perf_counter()
         buffer = io.BytesIO()
-        gTTS(text=text, lang=lang).write_to_fp(buffer)
+        try:
+            gTTS(text=text, lang=lang).write_to_fp(buffer)
+        except ValueError as exc:
+            raise ApiError(400, 'INVALID_TTS_LANGUAGE', f'unsupported TTS language {lang!r}: {exc}') from exc
+        except Exception as exc:
+            raise ApiError(502, 'TTS_GENERATION_FAILED', f'gTTS failed: {exc}') from exc
         return {
             'audioBase64': base64.b64encode(buffer.getvalue()).decode('ascii'),
             'format': 'mp3',

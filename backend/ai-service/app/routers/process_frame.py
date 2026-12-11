@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Request
+from starlette.concurrency import run_in_threadpool
 
 from app.schemas import ProcessFrameRequest
 from app.utils.envelope import ok
@@ -17,5 +18,10 @@ router = APIRouter()
 @router.post('/process-frame')
 async def process_frame(body: ProcessFrameRequest, request: Request) -> dict:
     pipeline = request.app.state.pipeline
-    result = pipeline.process_frame(body.image, body.hands, body.mirror)
+    result = await run_in_threadpool(
+        pipeline.process_frame,
+        body.image,
+        body.hands,
+        body.mirror,
+    )
     return ok(result)

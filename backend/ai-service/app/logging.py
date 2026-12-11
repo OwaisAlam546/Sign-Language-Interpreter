@@ -7,9 +7,6 @@
 import logging
 import time
 
-from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.requests import Request
-
 _REQUEST_LOGGER = logging.getLogger('access')
 
 
@@ -30,18 +27,36 @@ def setup_logging(level: str = 'INFO') -> None:
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
 
-class RequestLogMiddleware(BaseHTTPMiddleware):
-    """Log `METHOD /path → status (duration_ms)` after each request."""
+class RequestLogMiddleware:
+    """Pure ASGI middleware logging `METHOD /path -> status (duration_ms)`."""
 
-    async def dispatch(self, request: Request, call_next):
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope.get('type') != 'http':
+            await self.app(scope, receive, send)
+            return
+
         start = time.perf_counter()
-        response = await call_next(request)
-        duration_ms = round((time.perf_counter() - start) * 1000, 1)
-        _REQUEST_LOGGER.info(
-            '%s %s → %s (%sms)',
-            request.method,
-            request.url.path,
-            response.status_code,
-            duration_ms,
-        )
-        return response
+        status_code = 500
+        method = scope.get('method', '?')
+        path = scope.get('path', '')
+
+        async def send_wrapper(message):
+            nonlocal status_code
+            if message.get('type') == 'http.response.start':
+                status_code = int(message.get('status', 500))
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_wrapper)
+        finally:
+            duration_ms = round((time.perf_counter() - start) * 1000, 1)
+            _REQUEST_LOGGER.info(
+                '%s %s -> %s (%sms)',
+                method,
+                path,
+                status_code,
+                duration_ms,
+            )
