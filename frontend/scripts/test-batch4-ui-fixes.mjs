@@ -41,12 +41,21 @@ assert.ok(onnxSrc.includes('if (!res.ok) throw new Error'), 'onnxAlphabetLandmar
 console.log('  [PASS] onnxAlphabetLandmark retry recovery');
 
 // 5. LiveDemo lifecycle, camera error recovery, Try Demo visibility, and env consistency
+import { resolveGatewayV1Base, resolveAiApiBase } from '../src/lib/apiBase.js';
+
+assert.equal(resolveGatewayV1Base({}), '/api/v1');
+assert.equal(resolveGatewayV1Base({ VITE_API_BASE_URL: '/api' }), '/api/v1');
+assert.equal(resolveGatewayV1Base({ VITE_API_BASE_URL: 'https://api.example.com/' }), 'https://api.example.com/api/v1');
+assert.equal(resolveGatewayV1Base({ VITE_API_BASE_URL: 'https://api.example.com/api' }), 'https://api.example.com/api/v1');
+assert.equal(resolveAiApiBase({ VITE_API_BASE_URL: '/api' }), '/api/v1/ai');
+assert.equal(resolveAiApiBase({ VITE_AI_API_BASE: 'https://ai.example.com/api/v1' }), 'https://ai.example.com/api/v1');
+
 const liveDemoSrc = read('src/sections/LiveDemo.jsx');
-assert.ok(liveDemoSrc.includes('import.meta.env.VITE_API_BASE_URL'), 'LiveDemo must respect VITE_API_BASE_URL');
+assert.ok(liveDemoSrc.includes("from '../lib/apiBase.js'"), 'LiveDemo must use resolveAiApiBase helper');
 assert.ok(liveDemoSrc.includes('Try Demo'), 'LiveDemo camError recovery overlay must surface Try Demo');
 assert.ok(liveDemoSrc.includes('{camError && !demoMode && ('), 'LiveDemo camError overlay must remain visible even after setRun(false)');
 assert.ok(liveDemoSrc.includes('landmarkerRef.current?.close()'), 'LiveDemo unmount cleanup must close MediaPipe HandLandmarker');
-console.log('  [PASS] LiveDemo camera error recovery, API base, and unmount cleanup');
+console.log('  [PASS] LiveDemo camera error recovery, API base normalization, and unmount cleanup');
 
 // 6. ContactPage submits to real gateway contact endpoint + handles clipboard failures
 const contactSrc = read('src/sections/ContactPage.jsx');
@@ -77,7 +86,7 @@ const teamSrc = read('src/sections/Team.jsx');
 assert.ok(!teamSrc.includes('@example.com'), 'Team section must not contain placeholder @example.com emails');
 
 const analyticsSrc = read('src/sections/AnalyticsPage.jsx');
-assert.ok(analyticsSrc.includes('VITE_API_BASE_URL'), 'AnalyticsPage must honor VITE_API_BASE_URL fallback');
+assert.ok(analyticsSrc.includes("from '../lib/apiBase.js'"), 'AnalyticsPage must use resolveAiApiBase helper');
 console.log('  [PASS] Links, Suspense, unique SVG IDs, drawer focus, and placeholders');
 
 console.log('ALL BATCH 4 UI REGRESSION CHECKS PASSED');

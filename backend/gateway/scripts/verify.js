@@ -37,8 +37,8 @@ process.env.AI_TIMEOUT_MS = '150'; // fast budget: the 504 test must not stall t
   const results = [];
   const check = (name, ok, extra = '') => results.push({ name, ok, extra });
 
-  async function req(method, path, { body, token, cookie } = {}) {
-    const headers = {};
+  async function req(method, path, { body, token, cookie, headers: extraHeaders } = {}) {
+    const headers = { ...(extraHeaders || {}) };
     if (body) headers['Content-Type'] = 'application/json';
     if (token) headers.Authorization = `Bearer ${token}`;
     if (cookie) headers.Cookie = cookie;
@@ -84,6 +84,8 @@ process.env.AI_TIMEOUT_MS = '150'; // fast budget: the 504 test must not stall t
 
   const verifyToken = emailToken('verify your email');
   check('verification email captured from email', !!verifyToken);
+  const purposeAsAccess1 = await req('GET', '/api/v1/users/me', { token: verifyToken });
+  check('access guard rejects email-verification token → 401', purposeAsAccess1.status === 401);
   const verifyBad = await req('GET', '/api/v1/auth/verify-email?token=garbage');
   check('verify-email with garbage token → 400', verifyBad.status === 400);
   const verifyOk = await req('GET', `/api/v1/auth/verify-email?token=${encodeURIComponent(verifyToken)}`);
@@ -274,6 +276,8 @@ process.env.AI_TIMEOUT_MS = '150'; // fast budget: the 504 test must not stall t
   check('POST /auth/forgot-password → 200', forgot.status === 200);
   const resetToken = emailToken('reset your password');
   check('reset email captured from dev preview', !!resetToken);
+  const purposeAsAccess2 = await req('GET', '/api/v1/users/me', { token: resetToken });
+  check('access guard rejects password-reset token → 401', purposeAsAccess2.status === 401);
 
   const resetBad = await req('POST', '/api/v1/auth/reset-password', {
     body: { token: 'garbage', password: 'newpass789' },
@@ -285,6 +289,11 @@ process.env.AI_TIMEOUT_MS = '150'; // fast budget: the 504 test must not stall t
   });
   check('reset-password with real token → 200', resetOk.status === 200);
 
+  const resetReuse = await req('POST', '/api/v1/auth/reset-password', {
+    body: { token: resetToken, password: 'reusedPass123' },
+  });
+  check('reset-password token reuse rejected → 400', resetReuse.status === 400);
+
   const oldPwLogin = await req('POST', '/api/v1/auth/login', {
     body: { email: 'owais@signspeak.ai', password: 'secret123' },
   });
@@ -293,28 +302,30 @@ process.env.AI_TIMEOUT_MS = '150'; // fast budget: the 504 test must not stall t
   const newPwLogin = await req('POST', '/api/v1/auth/login', {
     body: { email: 'owais@signspeak.ai', password: 'newpass789' },
   });
+  const newPwAccess = newPwLogin.data?.data?.accessToken;
   const cookie3 = refreshCookie(newPwLogin);
-  check('new password login → 200', newPwLogin.status === 200);
+  check('new password login → 200', newPwLogin.status === 200 && !!newPwAccess);
 
   const revokedSession = await req('POST', '/api/v1/auth/refresh', { cookie: `refreshToken=${cookie2}` });
   check('pre-reset refresh token → 401 (sessions revoked)', revokedSession.status === 401);
 
   // ═══ CHANGE PASSWORD ════════════════════════════════════════
   const cpWrong = await req('PATCH', '/api/v1/users/change-password', {
-    token: refreshAccess,
+    token: newPwAccess,
     body: { currentPassword: 'nope', newPassword: 'changed_456' },
   });
   check('change-password wrong current → 401', cpWrong.status === 401);
   const cpOk = await req('PATCH', '/api/v1/users/change-password', {
-    token: refreshAccess,
+    token: newPwAccess,
     body: { currentPassword: 'newpass789', newPassword: 'changed456' },
   });
   check('change-password correct → 200', cpOk.status === 200);
   const cpLogin = await req('POST', '/api/v1/auth/login', {
     body: { email: 'owais@signspeak.ai', password: 'changed456' },
   });
+  const cpAccess = cpLogin.data?.data?.accessToken;
   const cookie4 = refreshCookie(cpLogin);
-  check('login with changed password → 200', cpLogin.status === 200);
+  check('login with changed password → 200', cpLogin.status === 200 && !!cpAccess);
   const cpSession = await req('POST', '/api/v1/auth/refresh', { cookie: `refreshToken=${cookie3}` });
   check('pre-change refresh token → 401 (sessions revoked)', cpSession.status === 401);
 
@@ -325,7 +336,7 @@ process.env.AI_TIMEOUT_MS = '150'; // fast budget: the 504 test must not stall t
   const adminToken = adminLogin.data?.data?.accessToken;
   check('admin seed + login → 200', adminLogin.status === 200 && !!adminToken);
 
-  const userOnAdmin = await req('GET', '/api/v1/admin/users', { token: refreshAccess });
+  const userOnAdmin = await req('GET', '/api/v1/admin/users', { token: cpAccess });
   check('user role on /admin/users → 403 FORBIDDEN', userOnAdmin.status === 403 && userOnAdmin.data.error.code === 'FORBIDDEN');
 
   const adminList = await req('GET', '/api/v1/admin/users', { token: adminToken });
@@ -342,9 +353,37 @@ process.env.AI_TIMEOUT_MS = '150'; // fast budget: the 504 test must not stall t
     body: { email: 'owais@signspeak.ai', password: 'changed456' },
   });
   const promotedAccess = promoted.data?.data?.accessToken;
+  const promotedCookie = refreshCookie(promoted);
   check('promoted user login has admin role', promoted.data?.data?.user?.role === 'admin');
   const promotedAdmin = await req('GET', '/api/v1/admin/users', { token: promotedAccess });
   check('promoted user can hit /admin/users → 200', promotedAdmin.status === 200);
+
+  // CSRF Origin protection on cookie-authenticated endpoints
+  const badOriginRefresh = await req('POST', '/api/v1/auth/refresh', {
+    cookie: `refreshToken=${promotedCookie}`,
+    headers: { Origin: 'https://evil.example' },
+  });
+  check('CSRF cross-origin POST /auth/refresh → 403', badOriginRefresh.status === 403);
+
+  // Logout clears refreshToken cookie with matching Path=/api/v1/auth and revokes session
+  const logoutRes = await req('POST', '/api/v1/auth/logout', {
+    cookie: `refreshToken=${promotedCookie}`,
+  });
+  const afterLogoutRefresh = await req('POST', '/api/v1/auth/refresh', {
+    cookie: `refreshToken=${promotedCookie}`,
+  });
+  check(
+    'POST /auth/logout → 204, clears refreshToken cookie, revokes session',
+    logoutRes.status === 204 &&
+      /refreshToken=;/.test(logoutRes.setCookie) &&
+      /Path=\/api\/v1\/auth/i.test(logoutRes.setCookie) &&
+      afterLogoutRefresh.status === 401
+  );
+
+  // Role demotion immediately invalidates admin access on existing token
+  const demote = await req('PATCH', `/api/v1/admin/users/${regId}/role`, { token: adminToken, body: { role: 'user' } });
+  const demotedAdminHit = await req('GET', '/api/v1/admin/users', { token: promotedAccess });
+  check('role demotion invalidates old admin token immediately → 403', demote.status === 200 && demotedAdminHit.status === 403);
 
   // ═══ PHASE 4 — ADMIN DATABASE VIEWS ═══
   const pl = await req('POST', '/api/v1/admin/prediction-logs', {
@@ -369,7 +408,7 @@ process.env.AI_TIMEOUT_MS = '150'; // fast budget: the 504 test must not stall t
   const fbTarget = adminFbList.data.data.feedback[0]._id; // the category=ui submission
   const resolveIt = await req('PATCH', `/api/v1/admin/feedback/${fbTarget}/resolve`, { token: adminToken, body: { resolved: true } });
   check('PATCH /admin/feedback/:id/resolve → 200 resolved', resolveIt.status === 200 && resolveIt.data.data.feedback.resolved === true);
-  const editLocked = await req('PATCH', `/api/v1/feedback/${fbTarget}`, { token: access, body: { rating: 5 } });
+  const editLocked = await req('PATCH', `/api/v1/feedback/${fbTarget}`, { token: promotedAccess, body: { rating: 5 } });
   check('user edit on resolved feedback → 409 FEEDBACK_RESOLVED', editLocked.status === 409 && editLocked.data.error.code === 'FEEDBACK_RESOLVED');
   const admFbDel = await req('DELETE', `/api/v1/admin/feedback/${fbTarget}`, { token: adminToken });
   check('DELETE /admin/feedback/:id → 200', admFbDel.status === 200);
@@ -438,6 +477,12 @@ process.env.AI_TIMEOUT_MS = '150'; // fast budget: the 504 test must not stall t
       if (req.method === 'POST' && path === '/api/v1/text-to-speech') {
         const { text } = JSON.parse(body);
         if (text === 'slow') return; // never answers → gateway must 504
+        if (text === 'json-wav') {
+          return json(200, {
+            success: true,
+            data: { audioBase64: Buffer.from('RIFFjsonwav').toString('base64'), format: 'wav', engine: 'tone' },
+          });
+        }
         res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': 8 });
         return res.end(Buffer.from('RIFFfake1'));
       }
@@ -472,6 +517,14 @@ process.env.AI_TIMEOUT_MS = '150'; // fast budget: the 504 test must not stall t
   });
   const wav = Buffer.from(await tts.arrayBuffer());
   check('POST /ai/tts → streamed WAV (audio/wav · RIFF bytes)', tts.status === 200 && tts.headers.get('content-type') === 'audio/wav' && wav.slice(0, 4).toString() === 'RIFF');
+
+  const ttsJson = await fetch(base + '/api/v1/ai/tts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({ text: 'json-wav' }),
+  });
+  const wavFromJson = Buffer.from(await ttsJson.arrayBuffer());
+  check('POST /ai/tts decodes FastAPI JSON audioBase64 → audio/wav bytes', ttsJson.status === 200 && ttsJson.headers.get('content-type') === 'audio/wav' && wavFromJson.slice(0, 4).toString() === 'RIFF');
 
   const aiUp = await req('GET', '/api/v1/ai/health');
   check('GET /ai/health → deep probe up', aiUp.status === 200 && aiUp.data?.data?.ai === 'up');

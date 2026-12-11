@@ -20,6 +20,7 @@ import {
 import { OneEuroLandmarkFilter } from '../lib/oneEuroLandmarks.js';
 import { inferAlphabetLandmark, loadLandmarkSession } from '../lib/onnxAlphabetLandmark.js';
 import { SwipeDeleteDetector } from '../lib/swipeDeleteDetector.js';
+import { resolveAiApiBase } from '../lib/apiBase.js';
 
 const WASM_URL = '/models/mediapipe';
 const MODEL_URL = '/models/mediapipe/hand_landmarker.task';
@@ -38,8 +39,7 @@ async function createHandLandmarker() {
     minTrackingConfidence: 0.5,
   });
 }
-const API_ORIGIN = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
-const API_BASE = (import.meta.env.VITE_AI_API_BASE || (API_ORIGIN ? `${API_ORIGIN}/api/v1/ai` : '/api/v1/ai')).replace(/\/+$/, '');
+const API_BASE = resolveAiApiBase();
 const STATUS_TIMEOUT_MS = 2500;
 const WINDOW = 12, SAMPLE_MS = 66, DETECT_INTERVAL_MS = 66, MIN_CONFIDENCE = 0.78, STABLE_PREDICTIONS = 5, NEUTRAL_PREDICTIONS = 3, WORD_PAUSE_MS = 1200;
 const LOCAL_SCORE_WINDOW = 8, LOCAL_COMMIT_STREAK = 10, LOCAL_COMMIT_CONFIDENCE = 0.78;

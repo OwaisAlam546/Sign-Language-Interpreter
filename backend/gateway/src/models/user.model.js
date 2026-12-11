@@ -37,7 +37,7 @@ const userSchema = new mongoose.Schema(
     },
     isEmailVerified: { type: Boolean, default: false },
     avatarUrl: { type: String, default: '' },
-    passwordChangedAt: { type: Date, default: null },
+    passwordChangedAt: { type: Date, default: null, select: false },
   },
   { timestamps: true }
 );
@@ -48,8 +48,7 @@ userSchema.pre('save', async function hashPassword(next) {
   if (!this.isModified('password')) return next();
   this.password = await passwordService.hashPassword(this.password);
   if (!this.isNew) {
-    // Subtract 1s so tokens issued right after save in the same second stay valid.
-    this.passwordChangedAt = new Date(Date.now() - 1000);
+    this.passwordChangedAt = new Date();
   }
   next();
 });
@@ -59,10 +58,11 @@ userSchema.methods.comparePassword = function comparePassword(plain) {
   return passwordService.comparePassword(plain, this.password);
 };
 
-// Strip secrets before any JSON serialisation (register, login, /me...).
+// Strip secrets and internal fields before any JSON serialisation (register, login, /me...).
 userSchema.set('toJSON', {
   transform(_doc, ret) {
     delete ret.password;
+    delete ret.passwordChangedAt;
     delete ret.__v;
     return ret;
   },

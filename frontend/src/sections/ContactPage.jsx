@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import SpinningGlobe from './analytics/SpinningGlobe.jsx';
+import { resolveGatewayV1Base } from '../lib/apiBase.js';
 import {
   FiMail,
   FiSend,
@@ -14,11 +15,7 @@ import {
   FiCheck,
 } from 'react-icons/fi';
 
-const GATEWAY_BASE = (
-  import.meta.env.VITE_API_BASE_URL
-    ? `${import.meta.env.VITE_API_BASE_URL.replace(/\/+$/, '')}/api/v1`
-    : '/api/v1'
-);
+const GATEWAY_BASE = resolveGatewayV1Base();
 
 export default function ContactPage() {
   // Form State

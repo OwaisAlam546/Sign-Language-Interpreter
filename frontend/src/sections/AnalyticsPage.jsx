@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import offlineReport from '../lib/offlineValidationReport.json';
 import { useRouter } from '../context/RouterContext.jsx';
+import { resolveAiApiBase } from '../lib/apiBase.js';
 import {
   FiArrowLeft,
   FiCamera,
@@ -15,8 +16,7 @@ import {
   FiZap,
 } from 'react-icons/fi';
 
-const API_ORIGIN = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
-const API_BASE = (import.meta.env.VITE_AI_API_BASE || (API_ORIGIN ? `${API_ORIGIN}/api/v1/ai` : '/api/v1/ai')).replace(/\/+$/, '');
+const API_BASE = resolveAiApiBase();
 
 export default function AnalyticsPage() {
   const { navigate } = useRouter();
