@@ -154,6 +154,27 @@ export default function SpinningGlobe({
     resize();
     window.addEventListener('resize', resize);
 
+    let inView = true;
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let observer;
+    if (typeof IntersectionObserver !== 'undefined') {
+      observer = new IntersectionObserver(([entry]) => {
+        const wasVisible = inView;
+        inView = entry.isIntersecting;
+        if (inView && !wasVisible && !document.hidden && !animId && !reduceMotion) {
+          animId = requestAnimationFrame(render);
+        }
+      }, { threshold: 0.05 });
+      observer.observe(canvas);
+    }
+
+    const onVisibilityChange = () => {
+      if (!document.hidden && inView && !animId && !reduceMotion) {
+        animId = requestAnimationFrame(render);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
     // 3D Spherical projection with axial rotation, camera tilt, and zoom factor
     const project3D = (lat, lon, r = baseRadius * zoomRef.current) => {
       const phi = (lat * Math.PI) / 180;
@@ -668,13 +689,19 @@ export default function SpinningGlobe({
         }
       });
 
-      animId = requestAnimationFrame(render);
+      if (!reduceMotion && inView && !document.hidden) {
+        animId = requestAnimationFrame(render);
+      } else {
+        animId = 0;
+      }
     };
 
     render();
 
     return () => {
       cancelAnimationFrame(animId);
+      observer?.disconnect();
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('resize', resize);
     };
   }, []);

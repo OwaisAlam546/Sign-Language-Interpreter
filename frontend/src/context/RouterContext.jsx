@@ -166,46 +166,34 @@ function scrollToTarget(rawId) {
   requestAnimationFrame(attemptScroll);
 }
 
+export function normalizeRoutePath(pathname) {
+  const cleaned = String(pathname || '/').toLowerCase().replace(/\/+$/, '') || '/';
+  if (cleaned === '/analytics' || cleaned === '/analyst') return '/analytics';
+  if (cleaned === '/contact') return '/contact';
+  return '/';
+}
+
 export function RouterProvider({ children }) {
   const [path, setPath] = useState(() => {
     if (typeof window !== 'undefined') {
-      // Check if page load was a genuine refresh / reload or direct URL visit
-      const isReloadOrDirect = (() => {
-        try {
-          const navEntries = window.performance?.getEntriesByType?.('navigation');
-          if (navEntries && navEntries.length > 0) {
-            const navType = navEntries[0].type;
-            // 'reload' is a full refresh; 'navigate' is direct address-bar entry.
-            // 'back_forward' must preserve history route!
-            return navType === 'reload' || navType === 'navigate';
-          }
-          const legacyType = window.performance?.navigation?.type;
-          return legacyType === 1 || legacyType === 0;
-        } catch {
-          return false;
-        }
-      })();
-
-      if (isReloadOrDirect) {
-        // Requirement: refreshing or reloading returns to Home page
-        if (window.location.pathname !== '/' || window.location.hash) {
-          window.history.replaceState({}, '', '/');
-        }
-        return '/';
+      const resolved = normalizeRoutePath(window.location.pathname);
+      const rawNorm = window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/';
+      if (rawNorm === '/analyst' || (rawNorm !== '/' && resolved === '/')) {
+        window.history.replaceState({}, '', resolved + (window.location.hash || ''));
       }
-
-      const currentPath = window.location.pathname.toLowerCase().replace(/\/$/, '') || '/';
-      if (currentPath === '/analytics' || currentPath === '/analyst') return '/analytics';
-      if (currentPath === '/contact') return '/contact';
-      return '/';
+      return resolved;
     }
     return '/';
   });
 
   useEffect(() => {
+    if (typeof window !== 'undefined' && path === '/' && window.location.hash) {
+      const initialHash = window.location.hash.replace(/^#/, '');
+      if (initialHash) scrollToTarget(initialHash);
+    }
+
     const handlePopState = () => {
-      const current = window.location.pathname.toLowerCase().replace(/\/$/, '') || '/';
-      const targetPath = current === '/analyst' ? '/analytics' : (current === '' ? '/' : current);
+      const targetPath = normalizeRoutePath(window.location.pathname);
       setPath(targetPath);
 
       const hash = window.location.hash.replace(/^#/, '');

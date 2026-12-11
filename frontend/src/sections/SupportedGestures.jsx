@@ -945,10 +945,15 @@ export default function SupportedGestures() {
 
   // Smooth rAF loop for hardware-accelerated 3D rotation with delta-time normalization
   useEffect(() => {
+    const reduceMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     let rafId;
     let lastTime = performance.now();
 
     const tick = (now) => {
+      if (document.hidden || reduceMotion) {
+        rafId = 0;
+        return;
+      }
       const dt = Math.min((now - lastTime) / 16.667, 2.0);
       lastTime = now;
 
@@ -1005,8 +1010,23 @@ export default function SupportedGestures() {
       rafId = requestAnimationFrame(tick);
     };
 
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
+    const onVis = () => {
+      if (!document.hidden && !reduceMotion && !rafId) {
+        lastTime = performance.now();
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+
+    if (!reduceMotion && !document.hidden) {
+      rafId = requestAnimationFrame(tick);
+    } else {
+      rafId = 0;
+    }
+    return () => {
+      cancelAnimationFrame(rafId);
+      document.removeEventListener('visibilitychange', onVis);
+    };
   }, [angleStep, depthOffset, rawItems.length, baseAngularSpeed]);
 
   // Rotate smoothly to specific card index so it comes DIRECTLY IN FRONT of the user

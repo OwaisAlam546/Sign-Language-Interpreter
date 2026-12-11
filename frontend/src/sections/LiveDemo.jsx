@@ -38,7 +38,8 @@ async function createHandLandmarker() {
     minTrackingConfidence: 0.5,
   });
 }
-const API_BASE = import.meta.env.VITE_AI_API_BASE || '/api/v1/ai';
+const API_ORIGIN = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+const API_BASE = (import.meta.env.VITE_AI_API_BASE || (API_ORIGIN ? `${API_ORIGIN}/api/v1/ai` : '/api/v1/ai')).replace(/\/+$/, '');
 const STATUS_TIMEOUT_MS = 2500;
 const WINDOW = 12, SAMPLE_MS = 66, DETECT_INTERVAL_MS = 66, MIN_CONFIDENCE = 0.78, STABLE_PREDICTIONS = 5, NEUTRAL_PREDICTIONS = 3, WORD_PAUSE_MS = 1200;
 const LOCAL_SCORE_WINDOW = 8, LOCAL_COMMIT_STREAK = 10, LOCAL_COMMIT_CONFIDENCE = 0.78;
@@ -147,6 +148,8 @@ export default function LiveDemo() {
   const [camError, setCamError] = useState(false);
   const [trackerReady, setTrackerReady] = useState(false);
   const [serviceState, setServiceState] = useState('idle');
+  const serviceStateRef = useRef('idle');
+  useEffect(() => { serviceStateRef.current = serviceState; }, [serviceState]);
   const [serviceError, setServiceError] = useState('');
   const [mirror, setMirror] = useState(true);
   const mirrorRef = useRef(mirror);
@@ -693,8 +696,16 @@ export default function LiveDemo() {
       setCamOn(true);
       setTrackerReady(true);
     } catch (error) {
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+      if (videoUrlRef.current) {
+        URL.revokeObjectURL(videoUrlRef.current);
+        videoUrlRef.current = null;
+      }
       setVideoMode(false);
       setRun(false);
+      setCamOn(false);
+      setTrackerReady(false);
       setServiceState('local');
       setServiceError(error.message || 'Unable to process this video.');
       setCamError(true);
@@ -726,6 +737,9 @@ export default function LiveDemo() {
 
     // 3. Start Camera & MediaPipe
     try {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw new Error('Webcam access requires a secure HTTPS context or supported browser.');
+      }
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
         audio: false,
@@ -749,6 +763,11 @@ export default function LiveDemo() {
       setCamOn(true);
       setTrackerReady(true);
     } catch (error) {
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+      setRun(false);
+      setCamOn(false);
+      setTrackerReady(false);
       setServiceError(error.message || 'Unable to start camera. Please ensure webcam permissions are enabled.');
       setCamError(true);
     }
@@ -853,7 +872,7 @@ export default function LiveDemo() {
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [run, trackerReady, camOn]);
+  }, [run, trackerReady, camOn, serviceState]);
 
   useEffect(() => {
     probeBackend();
@@ -864,7 +883,23 @@ export default function LiveDemo() {
         console.warn('Initial ONNX preload:', err);
         setOnnxStatus('standby');
       });
-    return () => clearIdle();
+    return () => {
+      if (demoTimerRef.current) clearInterval(demoTimerRef.current);
+      demoTimerRef.current = null;
+      versionRef.current += 1;
+      clearIdle();
+      window.speechSynthesis?.cancel();
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+      if (videoUrlRef.current) URL.revokeObjectURL(videoUrlRef.current);
+      videoUrlRef.current = null;
+      try {
+        landmarkerRef.current?.close();
+      } catch {
+        /* already closed */
+      }
+      landmarkerRef.current = null;
+    };
   }, []);
 
   const letter = gesture || '–', waveSeed = letter.charCodeAt(0) || 45;
@@ -1034,7 +1069,7 @@ export default function LiveDemo() {
                   </span>
                 </div>
 
-                {!run && (
+                {!run && !camError && (
                   <div className="absolute inset-0 grid place-items-center bg-slate-950/80 backdrop-blur-md">
                     <button
                       onClick={startPipeline}
@@ -1048,7 +1083,7 @@ export default function LiveDemo() {
                   </div>
                 )}
 
-                {camError && run && !demoMode && (
+                {camError && !demoMode && (
                   <div className="absolute inset-0 z-20 grid place-items-center bg-slate-950/90 p-6 text-center backdrop-blur-md">
                     <div>
                       <FiCamera className="mx-auto mb-4 h-10 w-10 text-rose-400" />
@@ -1056,13 +1091,22 @@ export default function LiveDemo() {
                       <p className="mt-1 max-w-sm text-sm text-slate-300">
                         Allow camera access in your browser, then retry. You can use Try Demo to verify the translation panel without a webcam.
                       </p>
-                      <button
-                        type="button"
-                        onClick={startPipeline}
-                        className="mt-4 rounded-full bg-cyan-400 px-4 py-2 font-semibold text-slate-950 hover:bg-cyan-300 transition-colors shadow-glow"
-                      >
-                        Retry camera
-                      </button>
+                      <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+                        <button
+                          type="button"
+                          onClick={startPipeline}
+                          className="rounded-full bg-cyan-400 px-4 py-2 font-semibold text-slate-950 hover:bg-cyan-300 transition-colors shadow-glow"
+                        >
+                          Retry camera
+                        </button>
+                        <button
+                          type="button"
+                          onClick={startDemo}
+                          className="rounded-full border border-cyan-400/40 bg-slate-900 px-4 py-2 font-semibold text-cyan-200 hover:border-cyan-300 transition-colors"
+                        >
+                          Try Demo
+                        </button>
+                      </div>
                     </div>
                   </div>
                 )}

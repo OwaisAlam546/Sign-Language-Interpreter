@@ -17,6 +17,18 @@ import { useRouter } from './context/RouterContext.jsx';
 const ContactPage = lazy(() => import('./sections/ContactPage.jsx'));
 const AnalyticsPage = lazy(() => import('./sections/AnalyticsPage.jsx'));
 
+function RouteLoadingFallback() {
+  return (
+    <div
+      className="flex min-h-[60vh] items-center justify-center pt-24 font-mono text-xs uppercase tracking-widest text-slate-400"
+      role="status"
+      aria-live="polite"
+    >
+      Loading view…
+    </div>
+  );
+}
+
 export default function App() {
   const { path } = useRouter();
   const isContactPage = path === '/contact';
@@ -31,11 +43,11 @@ export default function App() {
 
       <main className="relative z-10">
         {isAnalyticsPage ? (
-          <Suspense fallback={null}>
+          <Suspense fallback={<RouteLoadingFallback />}>
             <AnalyticsPage />
           </Suspense>
         ) : isContactPage ? (
-          <Suspense fallback={null}>
+          <Suspense fallback={<RouteLoadingFallback />}>
             <ContactPage />
           </Suspense>
         ) : (

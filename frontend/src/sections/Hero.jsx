@@ -140,9 +140,9 @@ export default function Hero() {
                 Live Demo
               </span>
             </MagneticButton>
-            <MagneticButton href="#paper" onClick={(e) => { e.preventDefault(); scrollTo('about'); }}>
+            <MagneticButton href="#model" onClick={(e) => { e.preventDefault(); scrollTo('model'); }}>
               <span className="group inline-flex items-center gap-1.5 px-2 py-2.5 font-display text-xs sm:text-sm text-slate-400 transition-colors hover:text-white">
-                Research Paper
+                Model Architecture
                 <FiArrowUpRight className="transition-transform duration-300 group-hover:-translate-y-0.5 group-hover:translate-x-0.5" aria-hidden="true" />
               </span>
             </MagneticButton>

@@ -91,7 +91,7 @@ export default function Footer() {
                 {QUICK.map(([label, id]) => (
                   <li key={id}>
                     <a
-                      href={id === 'contact' ? '/contact' : `/#${id}`}
+                      href={id === 'contact' ? '/contact' : id === 'analytics' ? '/analytics' : `/#${id}`}
                       onClick={(e) => handleLinkClick(e, id)}
                       className="font-sans text-xs sm:text-[13px] text-slate-400 transition-colors hover:text-cyan-300 cursor-pointer"
                     >

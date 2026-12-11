@@ -111,11 +111,11 @@ const HandOverlay = forwardRef(function HandOverlay(
         ctx.strokeStyle = color;
         ctx.lineWidth = 1.6;
         ctx.globalAlpha = 0.9;
-        ctx.strokeRect(x * w, y * h, bw * w, bh * h);
+        ctx.strokeRect(x, y, bw, bh);
 
-        // ── label chip: name · gesture · confidence ──
-        // In mirror mode the feed is flipped, so the handedness that
-        // looks right to the viewer is the geometric one swapped.
+        // ── label chip: draw in unflipped screen coordinates so text is readable ──
+        ctx.save();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         const shown =
           mirrorRef.current && (hand.name === 'Left' || hand.name === 'Right')
             ? hand.name === 'Left' ? 'Right' : 'Left'
@@ -126,9 +126,8 @@ const HandOverlay = forwardRef(function HandOverlay(
         const tw = ctx.measureText(label).width;
         const chipH = 20;
         const chipW = tw + pad * 2;
-        const chipX = Math.min(Math.max(x, 6), w - chipW - 6);
-        // Prefer directly above the box, then move the chip down in its own
-        // column until it no longer covers another hand's label.
+        const boxLeft = mirrorRef.current ? w - x - bw : x;
+        const chipX = Math.min(Math.max(boxLeft, 6), Math.max(6, w - chipW - 6));
         let chipY = Math.max(y - chipH - pad, 6);
         while (labelRects.some((rect) => overlaps({ x: chipX, y: chipY, w: chipW, h: chipH }, rect)) && chipY + chipH + 6 < h) {
           chipY += chipH + 6;
@@ -140,12 +139,23 @@ const HandOverlay = forwardRef(function HandOverlay(
         ctx.lineWidth = 1;
         ctx.globalAlpha = 0.95;
         ctx.beginPath();
-        ctx.roundRect(chipX, chipY, chipW, chipH, 6);
+        if (typeof ctx.roundRect === 'function') {
+          ctx.roundRect(chipX, chipY, chipW, chipH, 6);
+        } else {
+          const r = 6;
+          ctx.moveTo(chipX + r, chipY);
+          ctx.arcTo(chipX + chipW, chipY, chipX + chipW, chipY + chipH, r);
+          ctx.arcTo(chipX + chipW, chipY + chipH, chipX, chipY + chipH, r);
+          ctx.arcTo(chipX, chipY + chipH, chipX, chipY, r);
+          ctx.arcTo(chipX, chipY, chipX + chipW, chipY, r);
+          ctx.closePath();
+        }
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = '#E2E8F0';
         ctx.textBaseline = 'middle';
         ctx.fillText(label, chipX + pad, chipY + chipH / 2);
+        ctx.restore();
       });
 
       ctx.setTransform(1, 0, 0, 1, 0, 0);

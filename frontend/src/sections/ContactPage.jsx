@@ -14,6 +14,12 @@ import {
   FiCheck,
 } from 'react-icons/fi';
 
+const GATEWAY_BASE = (
+  import.meta.env.VITE_API_BASE_URL
+    ? `${import.meta.env.VITE_API_BASE_URL.replace(/\/+$/, '')}/api/v1`
+    : '/api/v1'
+);
+
 export default function ContactPage() {
   // Form State
   const [formData, setFormData] = useState({
@@ -22,12 +28,15 @@ export default function ContactPage() {
     role: '',
     subject: '',
     message: '',
+    website: '', // honeypot spam field
   });
 
   const [errors, setErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [submitStatus, setSubmitStatus] = useState(null); // 'success' | 'error' | null
+  const [submitErrorMsg, setSubmitErrorMsg] = useState('');
   const [copiedEmail, setCopiedEmail] = useState(false);
+  const [copyError, setCopyError] = useState(false);
 
   const validate = () => {
     const errs = {};
@@ -72,13 +81,29 @@ export default function ContactPage() {
 
     setSubmitting(true);
     setSubmitStatus(null);
+    setSubmitErrorMsg('');
 
     try {
-      // Simulate verified asynchronous dispatch process
-      await new Promise((resolve) => setTimeout(resolve, 1400));
-      // In accordance with guidelines, confirm message is ready/queued for delivery
+      const res = await fetch(`${GATEWAY_BASE}/contact`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: formData.name.trim(),
+          email: formData.email.trim(),
+          role: formData.role.trim(),
+          subject: formData.subject.trim(),
+          message: formData.message.trim(),
+          website: formData.website,
+        }),
+        signal: AbortSignal.timeout(10000),
+      });
+      const payload = await res.json().catch(() => null);
+      if (!res.ok || !payload?.success) {
+        throw new Error(payload?.error?.message || `Delivery service returned HTTP ${res.status}. Please use the direct email link below.`);
+      }
       setSubmitStatus('success');
-    } catch {
+    } catch (err) {
+      setSubmitErrorMsg(err?.message || 'Unable to reach the contact service. Please use the direct email below.');
       setSubmitStatus('error');
     } finally {
       setSubmitting(false);
@@ -92,15 +117,26 @@ export default function ContactPage() {
       role: '',
       subject: '',
       message: '',
+      website: '',
     });
     setErrors({});
     setSubmitStatus(null);
+    setSubmitErrorMsg('');
   };
 
-  const handleCopyEmail = () => {
-    navigator.clipboard?.writeText('mohdowaisalam177@gmail.com');
-    setCopiedEmail(true);
-    setTimeout(() => setCopiedEmail(false), 2500);
+  const handleCopyEmail = async () => {
+    setCopyError(false);
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('Clipboard API unavailable');
+      }
+      await navigator.clipboard.writeText('mohdowaisalam177@gmail.com');
+      setCopiedEmail(true);
+      setTimeout(() => setCopiedEmail(false), 2500);
+    } catch {
+      setCopyError(true);
+      setTimeout(() => setCopyError(false), 3500);
+    }
   };
 
   return (
@@ -220,6 +256,25 @@ export default function ContactPage() {
             ) : (
               /* Contact Form */
               <form onSubmit={handleSubmit} noValidate className="flex flex-col flex-1">
+                {submitStatus === 'error' && (
+                  <div
+                    role="alert"
+                    className="mb-3 flex items-start gap-2 rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2.5 text-xs text-red-300"
+                  >
+                    <FiAlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>{submitErrorMsg}</span>
+                  </div>
+                )}
+                <input
+                  type="text"
+                  name="website"
+                  value={formData.website}
+                  onChange={handleChange}
+                  tabIndex={-1}
+                  autoComplete="off"
+                  aria-hidden="true"
+                  className="sr-only"
+                />
                 <div className="space-y-3 sm:space-y-3.5 flex-1 flex flex-col">
                   {/* Full Name */}
                   <div>
@@ -422,6 +477,11 @@ export default function ContactPage() {
                 {copiedEmail ? <FiCheck className="text-emerald-400 h-3 w-3" /> : <FiCopy className="h-3 w-3" />}
               </button>
             </div>
+            {copyError && (
+              <p className="mt-1.5 text-right font-mono text-[10px] text-amber-400" role="status">
+                Clipboard unavailable — copy address manually above.
+              </p>
+            )}
           </div>
         </div>
 

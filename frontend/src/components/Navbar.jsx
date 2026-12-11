@@ -108,7 +108,19 @@ export default function Navbar() {
 
   useEffect(() => {
     document.body.style.overflow = open ? 'hidden' : '';
-    return () => { document.body.style.overflow = ''; };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && open) setOpen(false);
+    };
+    const onResize = () => {
+      if (window.innerWidth >= 1024 && open) setOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('resize', onResize);
+    return () => {
+      document.body.style.overflow = '';
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('resize', onResize);
+    };
   }, [open]);
 
   return (
@@ -241,6 +253,7 @@ export default function Navbar() {
             <a
               key={l.id}
               href={l.isPage ? l.to : `/#${l.id}`}
+              tabIndex={open ? undefined : -1}
               onClick={(e) => {
                 e.preventDefault();
                 setOpen(false);

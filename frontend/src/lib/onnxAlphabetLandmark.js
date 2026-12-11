@@ -27,19 +27,29 @@ ort.env.wasm.wasmPaths = {
 };
 
 export function loadLandmarkSession(modelSource = MODEL_URL) {
-  sessionPromise ||= ort.InferenceSession.create(modelSource, {
-    executionProviders: ['wasm'],
-    graphOptimizationLevel: 'all',
-    executionMode: 'sequential',
-  });
+  if (!sessionPromise) {
+    sessionPromise = ort.InferenceSession.create(modelSource, {
+      executionProviders: ['wasm'],
+      graphOptimizationLevel: 'all',
+      executionMode: 'sequential',
+    }).catch((err) => {
+      sessionPromise = undefined;
+      throw err;
+    });
+  }
   return sessionPromise;
 }
 
 export function loadLandmarkLabels() {
-  labelsPromise ||= fetch(LABELS_URL)
-    .then((res) => res.json())
-    .then((list) => list.map((label) => String(label).trim().toUpperCase()).filter(Boolean))
-    .catch(() => [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split(''), 'DEL', 'SPACE']);
+  if (!labelsPromise) {
+    labelsPromise = fetch(LABELS_URL)
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
+      .then((list) => list.map((label) => String(label).trim().toUpperCase()).filter(Boolean))
+      .catch(() => [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split(''), 'DEL', 'SPACE']);
+  }
   return labelsPromise;
 }
 

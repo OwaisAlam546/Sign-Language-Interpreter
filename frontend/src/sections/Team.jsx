@@ -9,7 +9,6 @@ import { FUTURE } from '../lib/data.js';
 const TEAM_MEMBERS = [
   {
     name: 'Niranjan M',
-    id: 'U18MB24S0106',
     role: 'Frontend & UI/UX Developer',
     subtitle: 'Client Experience & WebRTC',
     image: '/team/niranjan.jpg',
@@ -24,13 +23,11 @@ const TEAM_MEMBERS = [
       'Accessibility design & motion optimization',
     ],
     bio: 'Engineered the responsive user interface, camera controls, gesture catalog, and client-side Web Speech synthesis closing the loop for hands-free two-way communication.',
-    github: 'https://github.com',
+    github: '',
     linkedin: 'https://www.linkedin.com/in/niranjan-m-108b03345/',
-    email: 'mailto:niranjan@example.com',
   },
   {
     name: 'Mohammed Owais Alam',
-    id: 'U18MB24S0105',
     role: 'Project Lead · Core AI & Backend Architect',
     subtitle: 'Lead Developer & Neural Sequence Modeling',
     image: '/team/owais.jpg',
@@ -43,16 +40,14 @@ const TEAM_MEMBERS = [
     points: [
       'Deep neural network modeling & ONNX integration',
       'FastAPI microservice & fallback pipeline',
-      'Dataset curation & dual-mode recognition',
+      'Dataset curation & alphabet recognition pipeline',
     ],
-    bio: 'Lead architect of SignSpeak AI. Conceptualized the end-to-end vision, curated the gesture landmark datasets, trained the deep neural recognition models, and engineered the high-throughput Python backend integration.',
+    bio: 'Lead architect of SignSpeak AI. Conceptualized the end-to-end vision, curated the gesture landmark datasets, trained the deep neural recognition models, and engineered the FastAPI and Express integration.',
     github: 'https://github.com/OwaisAlam546',
-    linkedin: 'https://linkedin.com',
-    email: 'mailto:owais@example.com',
+    linkedin: '',
   },
   {
     name: 'Raman Bharadwaj',
-    id: 'U18MB24S0107',
     role: 'Computer Vision & Testing Developer',
     subtitle: 'MediaPipe Pipeline & Spatial Normalization',
     image: '/team/raman.jpg',
@@ -67,9 +62,8 @@ const TEAM_MEMBERS = [
       'Accuracy benchmarking & integration testing',
     ],
     bio: 'Specialized in computer vision preprocessing, landmark coordinate normalization across 21 hand points, and empirical benchmark testing across lighting and skin tone variations.',
-    github: 'https://github.com',
+    github: '',
     linkedin: 'https://www.linkedin.com/in/raman-bharadwaj-643741374/',
-    email: 'mailto:raman@example.com',
   },
 ];
 
@@ -154,7 +148,7 @@ export default function Team() {
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5 border-b border-white/10 pb-3.5">
                 <div className="flex flex-wrap items-center gap-2.5">
                   <span className="font-mono text-[11px] uppercase tracking-widest text-slate-400">
-                    {activeMember.id}
+                    {activeMember.subtitle}
                   </span>
                   <span className="h-1.5 w-1.5 rounded-full bg-cyan-400" />
                   <span
@@ -190,8 +184,7 @@ export default function Team() {
                     {[
                       { icon: FiGithub, label: 'GitHub', url: activeMember.github },
                       { icon: FiLinkedin, label: 'LinkedIn', url: activeMember.linkedin },
-                      { icon: FiMail, label: 'Email', url: activeMember.email },
-                    ].map((s) => {
+                    ].filter((s) => Boolean(s.url)).map((s) => {
                       const Icon = s.icon;
                       return (
                         <a
@@ -206,6 +199,13 @@ export default function Team() {
                         </a>
                       );
                     })}
+                    <a
+                      href="/contact"
+                      className="glass-frosted glass-interactive inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-mono text-xs text-slate-200 transition-all hover:border-cyan-400/40 hover:text-cyan-200"
+                    >
+                      <FiMail className="h-3 w-3 text-cyan-300" />
+                      <span>Contact Team</span>
+                    </a>
                   </div>
                 </div>
 

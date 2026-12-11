@@ -44,25 +44,35 @@ export default function SplitText({ text, as: Tag = 'h2', className = '', delay 
     const chars = el.querySelectorAll('.split-char');
     gsap.set(chars, { yPercent: 130, opacity: 0 });
 
-    const tl = gsap.timeline({ delay });
+    const tl = gsap.timeline({ delay, paused: !play });
     tl.to(chars, { yPercent: 0, opacity: 1, duration: 0.9, ease: 'power4.out', stagger: 0.018 });
 
+    let st = null;
     if (play) {
       tl.play();
     } else {
-      const st = ScrollTrigger.create({
-        trigger: el,
-        start: 'top 88%',
-        once,
-        onEnter: () => tl.play(),
-      });
-      return () => st.kill();
+      const rect = el.getBoundingClientRect();
+      if (rect.top < window.innerHeight * 0.92) {
+        tl.play();
+      } else {
+        st = ScrollTrigger.create({
+          trigger: el,
+          start: 'top 88%',
+          once,
+          onEnter: () => tl.play(),
+        });
+      }
     }
+
+    return () => {
+      st?.kill();
+      tl.kill();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [text, play]);
+  }, [text, play, delay, once, reduce]);
 
   return (
-    <Tag ref={ref} className={className} aria-label={text} style={{ opacity: 0 }}>
+    <Tag ref={ref} className={className} aria-label={text}>
       {text}
     </Tag>
   );

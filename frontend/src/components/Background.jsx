@@ -270,13 +270,26 @@ export function Particles({ className = '', count = 52, isDark: propIsDark }) {
         }
       }
 
-      if (!reduce) raf = requestAnimationFrame(draw);
+      if (!reduce) {
+        raf = requestAnimationFrame(() => {
+          if (!document.hidden) draw();
+        });
+      }
     };
+
+    const onVisibilityChange = () => {
+      if (!document.hidden && !reduce) {
+        cancelAnimationFrame(raf);
+        raf = requestAnimationFrame(draw);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     draw();
 
     return () => {
       cancelAnimationFrame(raf);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('resize', resize);
       if (!isTouch) {
         window.removeEventListener('mousemove', onMouseMove);

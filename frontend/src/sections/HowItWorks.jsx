@@ -144,12 +144,30 @@ const STEPS = [
 function Phase2Visual() {
   const [phase, setPhase] = useState(0); // 0: scanning, 1: detecting, 2: locked, 3: reset
   const [conf, setConf] = useState(68);
+  const stage2Ref = useRef(null);
 
   useEffect(() => {
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduce) {
+      setPhase(2);
+      setConf(99.4);
+      return undefined;
+    }
     const CYCLE = 4200;
     const start = Date.now();
+    let inView = true;
+
+    const el = stage2Ref.current;
+    let observer;
+    if (el && typeof IntersectionObserver !== 'undefined') {
+      observer = new IntersectionObserver(([entry]) => {
+        inView = entry.isIntersecting;
+      }, { threshold: 0.05 });
+      observer.observe(el);
+    }
 
     const id = setInterval(() => {
+      if (!inView || document.hidden) return;
       const elapsed = (Date.now() - start) % CYCLE;
       if (elapsed < 1400) {
         setPhase(0);
@@ -166,11 +184,14 @@ function Phase2Visual() {
       }
     }, 60);
 
-    return () => clearInterval(id);
+    return () => {
+      clearInterval(id);
+      observer?.disconnect();
+    };
   }, []);
 
   return (
-    <div className="relative w-full h-full flex flex-col justify-between p-2.5 font-mono select-none overflow-hidden">
+    <div ref={stage2Ref} className="relative w-full h-full flex flex-col justify-between p-2.5 font-mono select-none overflow-hidden">
       {/* Dynamic Hand Detection Bounding Box */}
       <div
         className={`absolute inset-5 sm:inset-6 rounded-2xl border transition-all duration-500 flex items-center justify-center overflow-hidden ${phase === 0
@@ -298,12 +319,30 @@ function Phase2Visual() {
 function Phase3Visual() {
   const [pointCount, setPointCount] = useState(0);
   const [stage, setStage] = useState('points'); // 'points' | 'bones' | 'complete' | 'reset'
+  const stage3Ref = useRef(null);
 
   useEffect(() => {
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduce) {
+      setPointCount(21);
+      setStage('complete');
+      return undefined;
+    }
     const CYCLE = 4800;
     const start = Date.now();
+    let inView = true;
+
+    const el = stage3Ref.current;
+    let observer;
+    if (el && typeof IntersectionObserver !== 'undefined') {
+      observer = new IntersectionObserver(([entry]) => {
+        inView = entry.isIntersecting;
+      }, { threshold: 0.05 });
+      observer.observe(el);
+    }
 
     const id = setInterval(() => {
+      if (!inView || document.hidden) return;
       const elapsed = (Date.now() - start) % CYCLE;
       if (elapsed < 1700) {
         // Points appearing progressively (0 to 21 points over 1700ms)
@@ -324,7 +363,10 @@ function Phase3Visual() {
       }
     }, 50);
 
-    return () => clearInterval(id);
+    return () => {
+      clearInterval(id);
+      observer?.disconnect();
+    };
   }, []);
 
   const activePointLabel =
@@ -335,7 +377,7 @@ function Phase3Visual() {
         : '21 CANONICAL LANDMARKS';
 
   return (
-    <div className="relative w-full h-full flex flex-col justify-between p-2.5 font-mono select-none overflow-hidden">
+    <div ref={stage3Ref} className="relative w-full h-full flex flex-col justify-between p-2.5 font-mono select-none overflow-hidden">
       {/* Top HUD */}
       <div className="flex items-center justify-between text-xs text-slate-400 px-3.5 pt-1 z-10">
         <span className="text-emerald-300 flex items-center gap-1.5 font-medium">

@@ -6,7 +6,7 @@
 //    - Single-handed signs (HELLO, THANK YOU, PLEASE, SORRY, YES, NO, GOOD, PEACE, WATER, WELCOME, UNDERSTAND) render 1 HandSkeleton.
 //    - Every hover resets cleanly to the starting pose ($t = 0$), completes the sign, resets, and loops infinitely while hovered.
 //    - Zero duplicate requestAnimationFrame loops: Two-handed signs share one unified frame loop.
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 
 // MediaPipe standard 21-landmark connection topology (21 bone segments)
 export const BONES = [
@@ -1233,9 +1233,12 @@ export default function HandSkeleton({
     return () => cancelAnimationFrame(raf);
   }, [loop, interval, word, hand, syncRef]);
 
+  const uid = useId().replace(/:/g, '');
   const isHand2 = hand === 'non-dominant';
-  const lineGradId = isHand2 ? 'hand-line-h2' : 'hand-line-h1';
-  const dotGradId = isHand2 ? 'hand-dot-h2' : 'hand-dot-h1';
+  const glow1Id = `${uid}-hand-glow-h1`;
+  const glow2Id = `${uid}-hand-glow-h2`;
+  const lineGradId = `${uid}-${isHand2 ? 'hand-line-h2' : 'hand-line-h1'}`;
+  const dotGradId = `${uid}-${isHand2 ? 'hand-dot-h2' : 'hand-dot-h1'}`;
 
   return (
     <svg
@@ -1247,12 +1250,12 @@ export default function HandSkeleton({
       textRendering="geometricPrecision"
     >
       <defs>
-        <radialGradient id="hand-glow-h1" cx="50%" cy="50%" r="50%">
+        <radialGradient id={glow1Id} cx="50%" cy="50%" r="50%">
           <stop offset="0%" stopColor="#22D3EE" stopOpacity="0.25" />
           <stop offset="45%" stopColor="#8B5CF6" stopOpacity="0.08" />
           <stop offset="100%" stopColor="#8B5CF6" stopOpacity="0" />
         </radialGradient>
-        <radialGradient id="hand-glow-h2" cx="50%" cy="50%" r="50%">
+        <radialGradient id={glow2Id} cx="50%" cy="50%" r="50%">
           <stop offset="0%" stopColor="#E879F9" stopOpacity="0.25" />
           <stop offset="45%" stopColor="#DB2777" stopOpacity="0.08" />
           <stop offset="100%" stopColor="#DB2777" stopOpacity="0" />
@@ -1289,7 +1292,7 @@ export default function HandSkeleton({
           cy="50"
           rx="44"
           ry="44"
-          fill={isHand2 ? 'url(#hand-glow-h2)' : 'url(#hand-glow-h1)'}
+          fill={isHand2 ? `url(#${glow2Id})` : `url(#${glow1Id})`}
         />
       )}
       <g>
