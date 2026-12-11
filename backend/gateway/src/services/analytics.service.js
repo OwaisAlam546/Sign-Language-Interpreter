@@ -15,6 +15,7 @@ const User = require('../models/user.model');
 const Translation = require('../models/translation.model');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const MAX_METRIC_SAMPLES = 5000;
 
 // UTC helpers — match $dateToString's UTC output exactly.
 const ymd = (d) => d.toISOString().slice(0, 10);
@@ -22,17 +23,14 @@ const startOfUtcWeek = (d) => {
   const day = (d.getUTCDay() + 6) % 7; // Monday = 0
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - day));
 };
-const avg = (arr) => (arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null);
-const mid = (arr) => {
-  if (!arr.length) return null;
-  const s = [...arr].sort((a, b) => a - b);
-  const m = Math.floor(s.length / 2);
-  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+const mid = (sorted) => {
+  if (!sorted.length) return null;
+  const m = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[m] : (sorted[m - 1] + sorted[m]) / 2;
 };
-const p95 = (arr) => {
-  if (!arr.length) return null;
-  const s = [...arr].sort((a, b) => a - b);
-  return s[Math.min(s.length - 1, Math.ceil(s.length * 0.95) - 1)];
+const p95 = (sorted) => {
+  if (!sorted.length) return null;
+  return sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1)];
 };
 const round2 = (n) => (n === null ? null : Math.round(n * 100) / 100);
 
@@ -73,15 +71,31 @@ async function buildDashboard({ scope = 'user', userId = null } = {}) {
         { $match: { ...scopeMatch, confidence: { $ne: null } } },
         { $group: { _id: null, avg: { $avg: '$confidence' }, high: { $sum: { $cond: [{ $gte: ['$confidence', 0.8] }, 1, 0] } }, n: { $sum: 1 } } },
       ]),
-      // 3. Latency — raw values, percentiles computed in JS
-      Translation.aggregate([
-        { $match: { ...scopeMatch, latencyMs: { $ne: null }, createdAt: { $gte: d30 } } },
-        { $project: { _id: 0, latencyMs: 1 } },
+      // 3. Latency — exact DB average + bounded recent sample for percentiles
+      Promise.all([
+        Translation.aggregate([
+          { $match: { ...scopeMatch, latencyMs: { $ne: null }, createdAt: { $gte: d30 } } },
+          { $group: { _id: null, avg: { $avg: '$latencyMs' } } },
+        ]),
+        Translation.aggregate([
+          { $match: { ...scopeMatch, latencyMs: { $ne: null }, createdAt: { $gte: d30 } } },
+          { $sort: { createdAt: -1 } },
+          { $limit: MAX_METRIC_SAMPLES },
+          { $project: { _id: 0, latencyMs: 1 } },
+        ]),
       ]),
-      // 4. FPS — same treatment
-      Translation.aggregate([
-        { $match: { ...scopeMatch, fps: { $ne: null }, createdAt: { $gte: d30 } } },
-        { $project: { _id: 0, fps: 1 } },
+      // 4. FPS — exact DB average + bounded recent sample
+      Promise.all([
+        Translation.aggregate([
+          { $match: { ...scopeMatch, fps: { $ne: null }, createdAt: { $gte: d30 } } },
+          { $group: { _id: null, avg: { $avg: '$fps' } } },
+        ]),
+        Translation.aggregate([
+          { $match: { ...scopeMatch, fps: { $ne: null }, createdAt: { $gte: d30 } } },
+          { $sort: { createdAt: -1 } },
+          { $limit: MAX_METRIC_SAMPLES },
+          { $project: { _id: 0, fps: 1 } },
+        ]),
       ]),
       // 5. Most used gestures (named only — letters carry no gesture)
       Translation.aggregate([
@@ -114,7 +128,11 @@ async function buildDashboard({ scope = 'user', userId = null } = {}) {
       scope === 'admin'
         ? Promise.all([
             User.countDocuments(),
-            Translation.distinct('userId', { createdAt: { $gte: d30 } }).then((ids) => ids.length),
+            Translation.aggregate([
+              { $match: { createdAt: { $gte: d30 } } },
+              { $group: { _id: '$userId' } },
+              { $count: 'n' },
+            ]).then((res) => res[0]?.n ?? 0),
             User.countDocuments({ createdAt: { $gte: d30 } }),
             Translation.aggregate([
               { $group: { _id: '$userId', count: { $sum: 1 } } },
@@ -125,9 +143,11 @@ async function buildDashboard({ scope = 'user', userId = null } = {}) {
         : Promise.resolve(null),
     ]);
 
-  const acc = accuracy[0]; // single $group doc (empty array when no rows yet)
-  const latencyValues = latency.map((r) => r.latencyMs);
-  const fpsValues = fps.map((r) => r.fps);
+  const acc = accuracy[0];
+  const latencyAvg = latency[0][0]?.avg ?? null;
+  const latencyValues = latency[1].map((r) => r.latencyMs).sort((a, b) => a - b);
+  const fpsAvg = fps[0][0]?.avg ?? null;
+  const fpsValues = fps[1].map((r) => r.fps).sort((a, b) => a - b);
 
   const dailyMap = new Map(dailyRaw.map((d) => [d._id, d.count]));
   const weeklyMap = new Map();
@@ -181,11 +201,11 @@ async function buildDashboard({ scope = 'user', userId = null } = {}) {
       highConfidenceRate: acc && acc.n ? round2(acc.high / acc.n) : null,
     },
     latency: {
-      avgMs: round2(avg(latencyValues)),
+      avgMs: round2(latencyAvg),
       medianMs: round2(mid(latencyValues)),
       p95Ms: round2(p95(latencyValues)),
     },
-    fps: { avg: round2(avg(fpsValues)), median: round2(mid(fpsValues)) },
+    fps: { avg: round2(fpsAvg), median: round2(mid(fpsValues)) },
     mostUsedGestures: gestures.map((g) => ({ gesture: g._id, count: g.count })),
     dailyUsage: fillSeries(dailyMap, dailyLabels),
     weeklyUsage: fillSeries(weeklyMap, weeklyLabels),

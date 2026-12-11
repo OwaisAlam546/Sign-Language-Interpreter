@@ -104,6 +104,7 @@ backend/gateway/
 │   │   ├── setting.routes.js          # public + per-user preferences
 │   │   ├── analytics.routes.js        # user analytics aggregates
 │   │   ├── ai.routes.js               # HTTP proxy to FastAPI (/health, /model-status, /predict*, /tts)
+│   │   ├── contact.routes.js          # POST /contact (rate-limited inquiry submission)
 │   │   └── health.routes.js           # GET /health & /health/ai
 │   ├── controllers/                   # Thin HTTP handlers
 │   ├── services/                      # Business logic + ai.client.js (HTTP client to FastAPI)

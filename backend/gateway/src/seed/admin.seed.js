@@ -1,48 +1,48 @@
 // ─────────────────────────────────────────────────────────────
 //  seed/admin.seed.js — DEFAULT ADMIN ACCOUNT
-//  Idempotent upsert of an admin login so the admin panel / role
-//  features are usable immediately.
-//    login:    admin@signspeak.ai
-//    password: Admin123456
-//  CHANGE the password after first login, and never ship this
-//  account in production.
-//  Run: npm run seed   (or import seedAdmin for tests)
+//  Idempotent upsert of an admin login. Never logs plaintext passwords
+//  and requires explicit ADMIN_PASSWORD when seeding in production.
 // ─────────────────────────────────────────────────────────────
 const { connectDB, disconnectDB } = require('../config/db');
+const env = require('../config/env');
 const User = require('../models/user.model');
 const logger = require('../utils/logger');
 
-const ADMIN = {
-  name: 'SignSpeak Admin',
-  email: 'admin@signspeak.ai',
-  password: 'Admin123456',
-  role: 'admin',
-  isEmailVerified: true,
-};
+function getSeedAdminConfig() {
+  const email = env.adminEmail || 'admin@signspeak.ai';
+  const password = env.adminPassword || (env.isProd ? '' : 'Admin123456');
+  return {
+    name: 'SignSpeak Admin',
+    email,
+    password,
+    role: 'admin',
+    isEmailVerified: true,
+  };
+}
 
 async function seedAdmin() {
-  // Upsert by unique email; never overwrite a manually-configured admin
-  const existing = await User.findOne({ email: ADMIN.email });
+  const adminCfg = getSeedAdminConfig();
+  if (!adminCfg.password) {
+    throw new Error('ADMIN_PASSWORD is required when SEED_ADMIN=true in production');
+  }
+  const existing = await User.findOne({ email: adminCfg.email });
   if (existing) return 'exists';
-  await User.create(ADMIN);
+  await User.create(adminCfg);
   return 'created';
 }
 
 async function main() {
-  // In production the default admin is created ONLY on explicit request
-  // (SEED_ADMIN=true in .env) — never boot with a known default password.
-  const env = require('../config/env');
-  if (env.isProd && process.env.SEED_ADMIN !== 'true') {
-    logger.warn('Prod: skipping default admin seed. Set SEED_ADMIN=true to create admin@signspeak.ai.');
+  if (env.isProd && !env.seedAdmin) {
+    logger.warn('Prod: skipping default admin seed. Set SEED_ADMIN=true + ADMIN_PASSWORD to bootstrap admin.');
     return;
   }
   await connectDB();
   const result = await seedAdmin();
-  logger.info(`Admin seeded (${result}) — admin@signspeak.ai / ${ADMIN.password}`);
+  const { email } = getSeedAdminConfig();
+  logger.info(`Admin seeded (${result}) for ${email}`);
   await disconnectDB();
 }
 
-// Run directly via `npm run seed`, or import for tests/verify
 if (require.main === module) {
   main().catch((err) => {
     logger.error('Admin seed failed', err);
@@ -50,4 +50,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { seedAdmin, ADMIN };
+module.exports = { seedAdmin };

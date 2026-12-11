@@ -8,11 +8,19 @@
 // ─────────────────────────────────────────────────────────────
 const Feedback = require('../models/feedback.model');
 const Notification = require('../models/notification.model');
+const Translation = require('../models/translation.model');
 const ApiError = require('../utils/ApiError');
 const { requireObjectId } = require('../utils/objectId');
 const { buildListQuery, paginate } = require('../utils/listQuery');
 
 async function createFeedback(userId, { category, message, rating, translationId }) {
+  if (translationId) {
+    requireObjectId(translationId);
+    const owned = await Translation.exists({ _id: translationId, userId });
+    if (!owned) {
+      throw new ApiError(404, 'TRANSLATION_NOT_FOUND', 'Referenced translation not found.');
+    }
+  }
   const feedback = await Feedback.create({ userId, category, message, rating, translationId });
 
   // Data flow: feedback written → user notified. The notification

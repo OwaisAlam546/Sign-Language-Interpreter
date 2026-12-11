@@ -1,6 +1,5 @@
 // ─────────────────────────────────────────────────────────────
 //  routes/user.routes.js — PROFILE FEATURE
-//  Every route here requires a logged-in user (auth middleware).
 // ─────────────────────────────────────────────────────────────
 const express = require('express');
 const Joi = require('joi');
@@ -11,8 +10,8 @@ const userController = require('../controllers/user.controller');
 const router = express.Router();
 
 const updateSchema = Joi.object({
-  name: Joi.string().min(2).max(50),
-  avatarUrl: Joi.string().uri(),
+  name: Joi.string().trim().min(2).max(50),
+  avatarUrl: Joi.string().trim().uri({ scheme: ['http', 'https'] }).max(500).allow(''),
 });
 
 const changePasswordSchema = Joi.object({
@@ -25,7 +24,7 @@ const changePasswordSchema = Joi.object({
     .required(),
 });
 
-router.use(auth); // protect the whole feature in one line
+router.use(auth);
 
 router.get('/me', userController.getMe);
 router.patch('/me', validate(updateSchema), userController.updateMe);

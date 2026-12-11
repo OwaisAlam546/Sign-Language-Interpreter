@@ -1,39 +1,55 @@
 // ─────────────────────────────────────────────────────────────
 //  services/ai.client.js — THE ONLY BRIDGE TO THE AI SERVICE
-//  Every call to FastAPI goes through this file. Swapping the
-//  transport (HTTP → gRPC → message queue) touches one file only.
-//
-//  Phase 9 upgrades: timeout handling (504, not hang), retry with
-//  backoff for transient failures, envelope error mapping, and
-//  response streaming (audio/SSE) instead of buffering.
-//
-//  Failures are honest: a down service → 503, a slow one → 504,
-//  a remote envelope error → its own code. Never fabricated data.
 // ─────────────────────────────────────────────────────────────
 const axios = require('axios');
 const env = require('../config/env');
 const ApiError = require('../utils/ApiError');
 
+const isLocalAi = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::|\/|$)/i.test(env.aiServiceUrl);
 const http = axios.create({
   baseURL: env.aiServiceUrl,
-  timeout: env.aiTimeoutMs, // per-request budget — slow inference is flagged, not hung on
+  timeout: env.aiTimeoutMs,
+  ...(isLocalAi ? { proxy: false } : {}),
 });
 
 const MAX_RETRIES = 2;
 const BACKOFF_MS = 25;
-
-// Transient = network gotcha or 5xx — safe to retry. 4xx = contract violation → never retried.
 const NETWORK_CODES = ['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND', 'EPIPE'];
-const isRetryable = (err) =>
-  NETWORK_CODES.includes(err.code) || (err.response && err.response.status >= 500);
 
-// Map any axios failure to the canonical ApiError. AI envelope errors keep
-// their own status + code (422 VALIDATION_ERROR passes through untouched).
-function fail(err) {
+const isRetryable = (method, err) => {
+  const upper = String(method || '').toUpperCase();
+  if (upper !== 'GET' && upper !== 'HEAD') return false;
+  return NETWORK_CODES.includes(err.code) || (err.response && err.response.status >= 500);
+};
+
+async function parseErrorBody(rawData) {
+  if (!rawData) return {};
+  if (typeof rawData === 'object' && typeof rawData.on === 'function') {
+    const chunks = [];
+    let total = 0;
+    for await (const chunk of rawData) {
+      total += chunk.length;
+      if (total <= 65536) chunks.push(chunk);
+    }
+    try {
+      return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    } catch {
+      return {};
+    }
+  }
+  return typeof rawData === 'object' ? rawData : {};
+}
+
+async function fail(err) {
   const status = err.response && err.response.status;
-  const body = (err.response && err.response.data) || {};
-  if (body && body.success === false) {
-    return new ApiError(status || 400, body.error.code || 'AI_ERROR', body.error.message || 'AI rejected the request', body.error.details || null);
+  const body = await parseErrorBody(err.response && err.response.data);
+  if (body && body.success === false && body.error && typeof body.error === 'object') {
+    return new ApiError(
+      status || 400,
+      body.error.code || 'AI_ERROR',
+      body.error.message || 'AI rejected the request',
+      body.error.details || null
+    );
   }
   if (err.code === 'ECONNABORTED') {
     return new ApiError(504, 'AI_GATEWAY_TIMEOUT', `AI service did not answer within ${env.aiTimeoutMs}ms`);
@@ -41,30 +57,34 @@ function fail(err) {
   if (status >= 500) {
     return new ApiError(502, 'AI_BAD_GATEWAY', `AI service error (${status})`);
   }
-  return new ApiError(503, 'AI_SERVICE_UNAVAILABLE', `AI service unreachable: ${err.message}`);
+  return new ApiError(503, 'AI_SERVICE_UNAVAILABLE', 'AI inference service is currently unavailable.');
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// call — JSON round-trip with retry + envelope mapping.
-// stream=false is the normal path; the data field is the AI envelope.
 async function call(method, path, body = {}, { stream = false } = {}) {
   let retries = MAX_RETRIES;
+  const headers = env.aiInternalSecret ? { 'X-Internal-Token': env.aiInternalSecret } : undefined;
+
   for (;;) {
     try {
-      const { data, headers } = await http.request({ method, url: path, data: body, responseType: stream ? 'stream' : 'json' });
-      if (!stream) return data; // envelope passes through untouched
-      // Streaming: hand the raw response back — the router pipes it to the
-      // client. Never buffer audio/SSE in gateway memory.
-      return { stream: data, headers };
+      const { data, headers: respHeaders } = await http.request({
+        method,
+        url: path,
+        data: body,
+        headers,
+        responseType: stream ? 'stream' : 'json',
+      });
+      if (!stream) return data;
+      return { stream: data, headers: respHeaders };
     } catch (err) {
       if (err instanceof ApiError) throw err;
-      if (isRetryable(err) && retries > 0) {
+      if (isRetryable(method, err) && retries > 0) {
         retries -= 1;
-        await sleep(BACKOFF_MS * (MAX_RETRIES - retries)); // 25ms, 50ms
+        await sleep(BACKOFF_MS * (MAX_RETRIES - retries));
         continue;
       }
-      throw fail(err);
+      throw await fail(err);
     }
   }
 }

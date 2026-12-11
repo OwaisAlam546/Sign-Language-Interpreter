@@ -1,8 +1,10 @@
 // ─────────────────────────────────────────────────────────────
 //  services/token.service.js — JWT & REFRESH-TOKEN LOGIC
-//  Access token : short-lived (15m), stateless, in-memory client-side.
-//  Refresh token: long-lived (7d), httpOnly cookie, stored HASHED
-//                 in MongoDB so it can be revoked/rotated.
+//  Access token : short-lived (15m), explicit `typ: 'access'`, signed with jwtAccessSecret.
+//  Purpose token: short-lived single-purpose email/reset tokens, signed with
+//                 distinct jwtPurposeSecret (`purp` claim + password fingerprint).
+//  Refresh token: long-lived, httpOnly cookie, hashed in MongoDB, rotated
+//                 atomically with token-reuse family revocation.
 // ─────────────────────────────────────────────────────────────
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
@@ -10,13 +12,13 @@ const env = require('../config/env');
 const ApiError = require('../utils/ApiError');
 const RefreshToken = require('../models/refreshToken.model');
 
-// One-way hash so a leaked DB never yields usable tokens.
 const sha256 = (token) => crypto.createHash('sha256').update(token).digest('hex');
+const passwordFingerprint = (passwordHash) => sha256(String(passwordHash || '')).slice(0, 16);
 
 // ── Access tokens ────────────────────────────────────────────
 function signAccessToken(user) {
   return jwt.sign(
-    { sub: user._id.toString(), role: user.role },
+    { sub: user._id.toString(), role: user.role, typ: 'access' },
     env.jwtAccessSecret,
     { expiresIn: env.accessTokenTtl }
   );
@@ -24,20 +26,21 @@ function signAccessToken(user) {
 
 function verifyAccessToken(token) {
   try {
-    return jwt.verify(token, env.jwtAccessSecret);
-  } catch {
+    const payload = jwt.verify(token, env.jwtAccessSecret);
+    if (!payload || payload.typ !== 'access' || payload.purp || !payload.sub) {
+      throw new ApiError(401, 'INVALID_TOKEN', 'Access token is invalid or expired.');
+    }
+    return payload;
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
     throw new ApiError(401, 'INVALID_TOKEN', 'Access token is invalid or expired.');
   }
 }
 
 // ── Refresh tokens ───────────────────────────────────────────
-// `jti` (unique id) makes every issued token unique even when two
-// tokens are signed in the same second (iat has 1s resolution) —
-// without it, a fast rotation could produce an identical token,
-// whose hash would collide with the unique tokenHash index.
 function signRefreshToken(user) {
   return jwt.sign(
-    { sub: user._id.toString(), jti: crypto.randomUUID() },
+    { sub: user._id.toString(), jti: crypto.randomUUID(), typ: 'refresh' },
     env.jwtRefreshSecret,
     { expiresIn: `${env.refreshTokenTtlDays}d` }
   );
@@ -45,8 +48,13 @@ function signRefreshToken(user) {
 
 function verifyRefreshToken(token) {
   try {
-    return jwt.verify(token, env.jwtRefreshSecret);
-  } catch {
+    const payload = jwt.verify(token, env.jwtRefreshSecret);
+    if (!payload || !payload.sub || (payload.typ && payload.typ !== 'refresh')) {
+      throw new ApiError(401, 'INVALID_REFRESH_TOKEN', 'Refresh token is invalid or expired.');
+    }
+    return payload;
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
     throw new ApiError(401, 'INVALID_REFRESH_TOKEN', 'Refresh token is invalid or expired.');
   }
 }
@@ -62,20 +70,40 @@ async function storeRefreshToken(userId, token) {
 async function revokeRefreshToken(token) {
   await RefreshToken.findOneAndUpdate(
     { tokenHash: sha256(token), revokedAt: null },
-    { revokedAt: new Date() }
+    { $set: { revokedAt: new Date() } }
   );
 }
 
-// Rotation (OWASP): revoke the used token and issue + store a new one.
-// Returns null when the presented token was revoked/expired/unknown.
-async function rotateRefreshToken(oldToken, userId) {
-  const record = await RefreshToken.findOne({ tokenHash: sha256(oldToken), revokedAt: null });
-  if (!record || record.expiresAt < new Date()) return null;
+async function revokeAllUserSessions(userId) {
+  await RefreshToken.updateMany(
+    { userId, revokedAt: null },
+    { $set: { revokedAt: new Date() } }
+  );
+}
 
-  await record.updateOne({ revokedAt: new Date() });
+// Atomic rotation + reuse detection:
+// Only one concurrent caller can consume the active tokenHash; a replay of an
+// already-revoked token triggers full session-family revocation for that user.
+async function rotateRefreshToken(oldToken, userId) {
+  const now = new Date();
+  const tokenHash = sha256(oldToken);
+
+  const consumed = await RefreshToken.findOneAndUpdate(
+    { tokenHash, userId, revokedAt: null, expiresAt: { $gt: now } },
+    { $set: { revokedAt: now } },
+    { new: false }
+  );
+
+  if (!consumed) {
+    const existing = await RefreshToken.findOne({ tokenHash }).select('userId revokedAt').lean();
+    if (existing && existing.revokedAt) {
+      await revokeAllUserSessions(existing.userId);
+    }
+    return null;
+  }
 
   const nextToken = jwt.sign(
-    { sub: userId.toString(), jti: crypto.randomUUID() },
+    { sub: userId.toString(), jti: crypto.randomUUID(), typ: 'refresh' },
     env.jwtRefreshSecret,
     { expiresIn: `${env.refreshTokenTtlDays}d` }
   );
@@ -83,31 +111,21 @@ async function rotateRefreshToken(oldToken, userId) {
   return nextToken;
 }
 
-// Kill EVERY session for a user — used after a password reset/change,
-// so a stolen old token cannot keep working.
-async function revokeAllUserSessions(userId) {
-  await RefreshToken.updateMany(
-    { userId, revokedAt: null },
-    { revokedAt: new Date() }
-  );
-}
-
 // ── Short-lived single-purpose tokens (emails) ───────────────
-// Same JWT secret, but the `purp` claim restricts WHAT the token
-// may be used for: an email-verification token can never be used
-// to reset a password, even if leaked.
-function signPurposeToken(user, purpose, ttl) {
+// Signed with distinct jwtPurposeSecret so purpose tokens can never verify
+// as access tokens. Reset tokens include `pwd` so password changes invalidate them.
+function signPurposeToken(user, purpose, ttl, extra = {}) {
   return jwt.sign(
-    { sub: user._id.toString(), purp: purpose },
-    env.jwtAccessSecret,
+    { sub: user._id.toString(), purp: purpose, typ: 'purpose', jti: crypto.randomUUID(), ...extra },
+    env.jwtPurposeSecret,
     { expiresIn: ttl }
   );
 }
 
 function verifyPurposeToken(token, purpose) {
   try {
-    const payload = jwt.verify(token, env.jwtAccessSecret);
-    if (payload.purp !== purpose) {
+    const payload = jwt.verify(token, env.jwtPurposeSecret);
+    if (!payload || payload.purp !== purpose || payload.typ !== 'purpose' || !payload.sub) {
       throw new ApiError(400, 'INVALID_TOKEN', 'This link is invalid or has expired.');
     }
     return payload;
@@ -124,13 +142,14 @@ const verifyEmailVerificationToken = (token) =>
   verifyPurposeToken(token, 'email_verify');
 
 const signPasswordResetToken = (user) =>
-  signPurposeToken(user, 'password_reset', env.resetTokenTtl);
+  signPurposeToken(user, 'password_reset', env.resetTokenTtl, {
+    pwd: passwordFingerprint(user.password),
+  });
 
 const verifyPasswordResetToken = (token) =>
   verifyPurposeToken(token, 'password_reset');
 
 module.exports = {
-  sha256,
   signAccessToken,
   verifyAccessToken,
   signRefreshToken,
@@ -143,4 +162,5 @@ module.exports = {
   verifyEmailVerificationToken,
   signPasswordResetToken,
   verifyPasswordResetToken,
+  passwordFingerprint,
 };

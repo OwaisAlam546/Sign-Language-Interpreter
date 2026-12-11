@@ -447,24 +447,27 @@ process.env.AI_TIMEOUT_MS = '150'; // fast budget: the 504 test must not stall t
 
   await new Promise((resolve) => fakeAI.listen(59999, resolve));
 
+  const unauthAi = await req('POST', '/api/v1/ai/predict', { body: { hand: [0.1, 0.2] } });
+  check('unauthenticated POST /ai/predict → 401 AUTH_REQUIRED', unauthAi.status === 401);
+
   const ms = await req('GET', '/api/v1/ai/model-status');
   check('GET /ai/model-status → 200 after retry (transient 503 first)', ms.status === 200 && ms.data?.data?.engine === 'tensorflow' && modelStatusCalls >= 2);
 
-  const pr = await req('POST', '/api/v1/ai/predict', { body: { hand: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6] } });
+  const pr = await req('POST', '/api/v1/ai/predict', { token: adminToken, body: { hand: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6] } });
   check('POST /ai/predict → envelope passthrough (B · letter)', pr.status === 200 && pr.data?.data?.gesture === 'B' && pr.data?.data?.type === 'letter');
 
-  const bad = await req('POST', '/api/v1/ai/predict', { body: { hand: [1, 2] } });
+  const bad = await req('POST', '/api/v1/ai/predict', { token: adminToken, body: { hand: [1, 2] } });
   check('AI 422 → gateway 422 with AI code (VALIDATION_ERROR)', bad.status === 422 && bad.data?.error?.code === 'VALIDATION_ERROR');
 
-  const seq = await req('POST', '/api/v1/ai/predict-sequence', { body: { frames: [1, 2, 3] } });
+  const seq = await req('POST', '/api/v1/ai/predict-sequence', { token: adminToken, body: { frames: [1, 2, 3] } });
   check('POST /ai/predict-sequence → HELLO word passthrough', seq.status === 200 && seq.data?.data?.gesture === 'HELLO' && seq.data?.data?.frameCount === 3);
 
-  const hw = await req('POST', '/api/v1/ai/tts', { body: { text: 'slow' } });
+  const hw = await req('POST', '/api/v1/ai/tts', { token: adminToken, body: { text: 'slow' } });
   check('slow AI → gateway 504 AI_GATEWAY_TIMEOUT', hw.status === 504 && hw.data?.error?.code === 'AI_GATEWAY_TIMEOUT');
 
   const tts = await fetch(base + '/api/v1/ai/tts', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
     body: JSON.stringify({ text: 'hello' }),
   });
   const wav = Buffer.from(await tts.arrayBuffer());

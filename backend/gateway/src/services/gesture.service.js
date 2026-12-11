@@ -1,25 +1,28 @@
 // ─────────────────────────────────────────────────────────────
 //  services/gesture.service.js — DICTIONARY BUSINESS LOGIC
-//  Public read-only queries with optional category + search filters.
 // ─────────────────────────────────────────────────────────────
 const Gesture = require('../models/gesture.model');
 const ApiError = require('../utils/ApiError');
+const { escapeRegex } = require('../utils/listQuery');
+const { GESTURE_CATEGORIES } = require('../constants');
 
-// ?category=letter|word   ?q=search term (label or description)
 async function listGestures({ category, q } = {}) {
   const filter = {};
-  if (category) filter.category = category;
-  if (q) {
+  if (typeof category === 'string' && GESTURE_CATEGORIES.includes(category)) {
+    filter.category = category;
+  }
+  if (typeof q === 'string' && q.trim()) {
+    const safeRe = new RegExp(escapeRegex(q.trim().slice(0, 100)), 'i');
     filter.$or = [
-      { label: new RegExp(q, 'i') },
-      { description: new RegExp(q, 'i') },
+      { label: safeRe },
+      { description: safeRe },
     ];
   }
   return Gesture.find(filter).sort({ category: 1, label: 1 }).lean();
 }
 
 async function getGestureByLabel(label) {
-  const gesture = await Gesture.findOne({ label: String(label).toUpperCase() }).lean();
+  const gesture = await Gesture.findOne({ label: String(label).trim().toUpperCase() }).lean();
   if (!gesture) {
     throw new ApiError(404, 'GESTURE_NOT_FOUND', `No gesture "${label}" in the dictionary.`);
   }

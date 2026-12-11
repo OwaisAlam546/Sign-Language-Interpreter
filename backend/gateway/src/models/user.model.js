@@ -37,6 +37,7 @@ const userSchema = new mongoose.Schema(
     },
     isEmailVerified: { type: Boolean, default: false },
     avatarUrl: { type: String, default: '' },
+    passwordChangedAt: { type: Date, default: null },
   },
   { timestamps: true }
 );
@@ -46,6 +47,10 @@ const userSchema = new mongoose.Schema(
 userSchema.pre('save', async function hashPassword(next) {
   if (!this.isModified('password')) return next();
   this.password = await passwordService.hashPassword(this.password);
+  if (!this.isNew) {
+    // Subtract 1s so tokens issued right after save in the same second stay valid.
+    this.passwordChangedAt = new Date(Date.now() - 1000);
+  }
   next();
 });
 

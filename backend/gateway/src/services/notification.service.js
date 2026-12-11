@@ -40,15 +40,13 @@ async function listNotifications(userId, query) {
 }
 
 async function markRead(userId, notificationId) {
-  // Owner-only update: the user id is part of the query, so a random
-  // id from another user simply matches nothing.
-  const notification = await Notification.findOneAndUpdate(
-    { _id: notificationId, userId, readAt: null },
-    { readAt: new Date() },
-    { new: true }
-  );
-  if (!notification) throw new ApiError(404, 'NOTIFICATION_NOT_FOUND', 'Notification not found.');
-  return notification;
+  requireObjectId(notificationId);
+  const existing = await Notification.findOne({ _id: notificationId, userId });
+  if (!existing) throw new ApiError(404, 'NOTIFICATION_NOT_FOUND', 'Notification not found.');
+  if (existing.readAt) return existing;
+  existing.readAt = new Date();
+  await existing.save();
+  return existing;
 }
 
 async function markAllRead(userId) {

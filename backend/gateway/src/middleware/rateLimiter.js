@@ -1,9 +1,5 @@
 // ─────────────────────────────────────────────────────────────
 //  middleware/rateLimiter.js — RATE LIMITING
-//  Two limiters:
-//    api  — global 120 req / 15 min per IP
-//    auth — 10 req / 15 min per IP on credential endpoints
-//  Skipped in tests so the verify script never trips them.
 // ─────────────────────────────────────────────────────────────
 const rateLimit = require('express-rate-limit');
 const env = require('../config/env');
@@ -29,7 +25,25 @@ const auth = rateLimit({
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   skip: () => env.isTest,
-  message: envelope('Too many login attempts — please try again later.'),
+  message: envelope('Too many authentication attempts — please try again later.'),
 });
 
-module.exports = { api, auth };
+const ai = rateLimit({
+  windowMs: RATE_LIMITS.AI_WINDOW_MS,
+  limit: RATE_LIMITS.AI_MAX,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  skip: () => env.isTest,
+  message: envelope('Too many AI inference requests — please slow down.'),
+});
+
+const contact = rateLimit({
+  windowMs: RATE_LIMITS.CONTACT_WINDOW_MS,
+  limit: RATE_LIMITS.CONTACT_MAX,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  skip: () => env.isTest,
+  message: envelope('Too many contact submissions — please try again later.'),
+});
+
+module.exports = { api, auth, ai, contact };

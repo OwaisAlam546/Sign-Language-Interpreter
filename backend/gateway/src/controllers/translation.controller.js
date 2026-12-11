@@ -40,12 +40,11 @@ exports.clear = asyncHandler(async (req, res) => {
   ApiResponse.ok(res, { deletedCount, message: 'History cleared.' });
 });
 
-// Export streams a file (CSV by default, JSON on ?format=json) — bypasses
-// the JSON envelope on purpose.
 exports.exportHistory = asyncHandler(async (req, res) => {
-  const { format, content } = await translationService.exportTranslations(req.user.id, req.query.format);
+  const fmt = req.query.format === 'json' ? 'json' : 'csv';
   const stamp = new Date().toISOString().slice(0, 10);
-  res.setHeader('Content-Type', format === 'json' ? 'application/json; charset=utf-8' : 'text/csv; charset=utf-8');
-  res.setHeader('Content-Disposition', `attachment; filename="signspeak-history-${stamp}.${format}"`);
-  res.send(content);
+  res.setHeader('Content-Type', fmt === 'json' ? 'application/json; charset=utf-8' : 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="signspeak-history-${stamp}.${fmt}"`);
+  await translationService.streamTranslationExport(req.user.id, fmt, res);
+  res.end();
 });

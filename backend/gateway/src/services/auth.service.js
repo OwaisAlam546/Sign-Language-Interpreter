@@ -1,35 +1,30 @@
 // ─────────────────────────────────────────────────────────────
 //  services/auth.service.js — AUTHENTICATION BUSINESS LOGIC
-//  register / verify-email / resend-verification / login / refresh
-//  / logout / forgot-password / reset-password.
-//  Controllers stay thin; every rule lives here so it can be
-//  unit-tested in isolation.
-//
-//  Security decisions baked into this file:
-//   • verification & reset links are signed JWTs with a `purp`
-//     (purpose) claim — a leaked verify link can never reset a
-//     password and vice versa
-//   • forgot-password returns the SAME response whether or not the
-//     email exists (no account probing)
-//   • reset/change password revokes ALL refresh tokens — old
-//     sessions die immediately
-//   • login can be gated on email verification in production
 // ─────────────────────────────────────────────────────────────
+const crypto = require('crypto');
 const User = require('../models/user.model');
 const tokenService = require('./token.service');
+const passwordService = require('./password.service');
 const emailService = require('./email.service');
 const emailTemplates = require('./emailTemplates');
 const logger = require('../utils/logger');
 const ApiError = require('../utils/ApiError');
 const env = require('../config/env');
 
-// ── Email helpers ────────────────────────────────────────────
-// Sending must never break the flow it is part of (registration,
-// forgot-password). A dead SMTP server is logged, not fatal.
+// Valid cost-12 bcrypt hash for constant-time dummy verification when email misses.
+const DUMMY_PASSWORD_HASH = '$2b$12$CwTycUXWue0Thq9StjUM0uJ8u3I3v9yD8zO6j9f2hW0xV2y9V4tOa';
+
+function timingSafeEqualStr(a, b) {
+  const bufA = Buffer.from(String(a || ''));
+  const bufB = Buffer.from(String(b || ''));
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
 async function sendVerificationEmailSafely(user) {
   try {
     const token = tokenService.signEmailVerificationToken(user);
-    const link = `${env.clientUrl}/verify-email?token=${token}`;
+    const link = `${env.appUrl}/verify-email?token=${encodeURIComponent(token)}`;
     await emailService.sendEmail({
       to: user.email,
       ...emailTemplates.verificationEmail({ name: user.name, link }),
@@ -42,7 +37,7 @@ async function sendVerificationEmailSafely(user) {
 async function sendPasswordResetEmailSafely(user) {
   try {
     const token = tokenService.signPasswordResetToken(user);
-    const link = `${env.clientUrl}/reset-password?token=${token}`;
+    const link = `${env.appUrl}/reset-password?token=${encodeURIComponent(token)}`;
     await emailService.sendEmail({
       to: user.email,
       ...emailTemplates.resetPasswordEmail({ name: user.name, link }),
@@ -57,9 +52,17 @@ async function registerUser({ name, email, password }) {
   const exists = await User.findOne({ email });
   if (exists) throw new ApiError(409, 'EMAIL_TAKEN', 'An account with this email already exists.');
 
-  const user = await User.create({ name, email, password });
+  let user;
+  try {
+    user = await User.create({ name, email, password });
+  } catch (err) {
+    if (err && err.code === 11000) {
+      throw new ApiError(409, 'EMAIL_TAKEN', 'An account with this email already exists.');
+    }
+    throw err;
+  }
   await sendVerificationEmailSafely(user);
-  return user; // toJSON transform strips the password hash
+  return user;
 }
 
 async function verifyEmail(token) {
@@ -67,7 +70,7 @@ async function verifyEmail(token) {
   const user = await User.findById(payload.sub);
   if (!user) throw new ApiError(400, 'INVALID_TOKEN', 'This link is invalid or has expired.');
 
-  if (user.isEmailVerified) return user; // idempotent — re-clicking the link is harmless
+  if (user.isEmailVerified) return user;
   user.isEmailVerified = true;
   await user.save();
   return user;
@@ -75,16 +78,18 @@ async function verifyEmail(token) {
 
 async function resendVerification({ email }) {
   const user = await User.findOne({ email });
-  // Identical behaviour whether the user exists/verified or not —
-  // the endpoint cannot be used to probe which emails are registered.
-  if (user && !user.isEmailVerified) await sendVerificationEmailSafely(user);
+  if (user && !user.isEmailVerified) {
+    // In production, dispatch asynchronously or tolerate delay uniformly
+    await sendVerificationEmailSafely(user);
+  }
 }
 
-// ── Login / logout / refresh ─────────────────────────────────────
+// ── Login / logout / refresh ──────────────────────────────────
 async function loginUser({ email, password }) {
-  // select('+password') — the field is select:false by default
   const user = await User.findOne({ email }).select('+password');
-  if (!user || !(await user.comparePassword(password))) {
+  const candidateHash = user ? user.password : DUMMY_PASSWORD_HASH;
+  const passwordMatches = await passwordService.comparePassword(password, candidateHash);
+  if (!user || !passwordMatches) {
     throw new ApiError(401, 'INVALID_CREDENTIALS', 'Incorrect email or password.');
   }
 
@@ -105,13 +110,20 @@ async function refreshTokens(refreshToken) {
   }
 
   const payload = tokenService.verifyRefreshToken(refreshToken);
+
+  // Verify user exists and remains eligible BEFORE minting a replacement token.
+  const user = await User.findById(payload.sub);
+  if (!user) {
+    throw new ApiError(401, 'INVALID_REFRESH_TOKEN', 'This account no longer exists.');
+  }
+  if (env.requireEmailVerification && !user.isEmailVerified) {
+    throw new ApiError(403, 'EMAIL_NOT_VERIFIED', 'Please verify your email before continuing.');
+  }
+
   const nextToken = await tokenService.rotateRefreshToken(refreshToken, payload.sub);
   if (!nextToken) {
     throw new ApiError(401, 'INVALID_REFRESH_TOKEN', 'Refresh token has been revoked or expired.');
   }
-
-  const user = await User.findById(payload.sub);
-  if (!user) throw new ApiError(401, 'INVALID_REFRESH_TOKEN', 'This account no longer exists.');
 
   return { accessToken: tokenService.signAccessToken(user), refreshToken: nextToken, user };
 }
@@ -120,21 +132,27 @@ async function logoutUser(refreshToken) {
   if (refreshToken) await tokenService.revokeRefreshToken(refreshToken);
 }
 
-// ── Password reset (forgot → email link → new password) ──────
+// ── Password reset (forgot → email link → new password) ───────
 async function forgotPassword({ email }) {
-  const user = await User.findOne({ email });
-  if (!user) return; // identical response whether or not the email exists
+  const user = await User.findOne({ email }).select('+password');
+  if (!user) return;
   await sendPasswordResetEmailSafely(user);
 }
 
 async function resetPassword({ token, password }) {
   const payload = tokenService.verifyPasswordResetToken(token);
-  const user = await User.findById(payload.sub);
+  const user = await User.findById(payload.sub).select('+password');
   if (!user) throw new ApiError(400, 'INVALID_TOKEN', 'This link is invalid or has expired.');
 
-  user.password = password; // the pre-save hook re-hashes it
+  // Enforce single-use reset tokens: reject if password changed since token issuance.
+  const currentFp = tokenService.passwordFingerprint(user.password);
+  if (!payload.pwd || !timingSafeEqualStr(payload.pwd, currentFp)) {
+    throw new ApiError(400, 'INVALID_TOKEN', 'This link is invalid or has expired.');
+  }
+
+  user.password = password;
   await user.save();
-  await tokenService.revokeAllUserSessions(user._id); // old sessions die at once
+  await tokenService.revokeAllUserSessions(user._id);
   return user;
 }
 

@@ -1,19 +1,17 @@
 // ─────────────────────────────────────────────────────────────
 //  services/admin.service.js — ADMIN LOGIC
-//  Only reachable through routes guarded by auth + authorize('admin').
-//  Deleting a user delegates to the shared purge cascade, and the
-//  stats endpoint gives the report a one-call dashboard summary.
 // ─────────────────────────────────────────────────────────────
 const User = require('../models/user.model');
 const Translation = require('../models/translation.model');
 const Feedback = require('../models/feedback.model');
 const Notification = require('../models/notification.model');
 const PredictionLog = require('../models/predictionLog.model');
+const tokenService = require('./token.service');
 const { purgeUserData } = require('./purge.service');
 const ApiError = require('../utils/ApiError');
+const { requireObjectId } = require('../utils/objectId');
 const { buildListQuery, paginate } = require('../utils/listQuery');
 
-// Paginated + searchable user directory (?search=, ?role=, ?sort=).
 async function listUsers(query) {
   const opts = buildListQuery(query, {
     searchFields: ['name', 'email'],
@@ -27,37 +25,55 @@ async function listUsers(query) {
 }
 
 async function getUser(userId) {
+  requireObjectId(userId);
   const user = await User.findById(userId);
   if (!user) throw new ApiError(404, 'USER_NOT_FOUND', 'User does not exist.');
   return user;
 }
 
 async function setUserRole(userId, role, actingAdminId) {
-  // An admin must not demote/change their own role — that is the
-  // classic way to lock the system out of every admin account.
-  if (userId === actingAdminId) {
+  requireObjectId(userId);
+  if (String(userId) === String(actingAdminId)) {
     throw new ApiError(400, 'INVALID_OPERATION', 'You cannot change your own role.');
   }
-  const user = await User.findByIdAndUpdate(
-    userId,
-    { role },
-    { new: true, runValidators: true }
-  );
-  if (!user) throw new ApiError(404, 'USER_NOT_FOUND', 'User does not exist.');
-  return user;
+
+  const target = await User.findById(userId);
+  if (!target) throw new ApiError(404, 'USER_NOT_FOUND', 'User does not exist.');
+
+  if (target.role === 'admin' && role !== 'admin') {
+    const otherAdmins = await User.countDocuments({ role: 'admin', _id: { $ne: target._id } });
+    if (otherAdmins === 0) {
+      throw new ApiError(400, 'LAST_ADMIN', 'Cannot demote the last remaining administrator.');
+    }
+  }
+
+  target.role = role;
+  await target.save();
+  await tokenService.revokeAllUserSessions(target._id);
+  return target;
 }
 
-async function deleteUser(userId) {
-  const user = await User.findById(userId);
-  if (!user) throw new ApiError(404, 'USER_NOT_FOUND', 'User does not exist.');
+async function deleteUser(userId, actingAdminId) {
+  requireObjectId(userId);
+  if (actingAdminId && String(userId) === String(actingAdminId)) {
+    throw new ApiError(400, 'INVALID_OPERATION', 'Admins cannot delete their own account here.');
+  }
 
-  await purgeUserData(userId);            // sessions, history, feedback, notifications, settings
-  await User.deleteOne({ _id: userId });  // then the identity itself
-  return user;
+  const target = await User.findById(userId);
+  if (!target) throw new ApiError(404, 'USER_NOT_FOUND', 'User does not exist.');
+
+  if (target.role === 'admin') {
+    const otherAdmins = await User.countDocuments({ role: 'admin', _id: { $ne: target._id } });
+    if (otherAdmins === 0) {
+      throw new ApiError(400, 'LAST_ADMIN', 'Cannot delete the last remaining administrator.');
+    }
+  }
+
+  const deleted = await User.findByIdAndDelete(userId);
+  await purgeUserData(userId);
+  return deleted || target;
 }
 
-// One-call dashboard summary for the admin console / project report.
-// Six parallel countDocuments — each one index-backed, all cheap.
 async function getStats() {
   const [users, translations, predictionLogs, feedback, pendingFeedback, unreadNotifications] =
     await Promise.all([
@@ -71,11 +87,6 @@ async function getStats() {
   return { users, translations, predictionLogs, feedback, pendingFeedback, unreadNotifications };
 }
 
-// ── ANALYTICS (Phase 10) ─────────────────────────────────────
-// Deeper platform view than /stats: activity over time, content mix,
-// model quality, and engagement — fed by parallel aggregates that
-// re-read the same collections /stats counts, so the numbers can
-// never disagree with the raw tables.
 async function getAnalytics() {
   const DAY = 24 * 60 * 60 * 1000;
   const today = new Date(Date.now() - DAY);
@@ -86,14 +97,12 @@ async function getAnalytics() {
     counts, activity, quality, byType, engineMix, statusCounts,
     topGestures, engagement,
   ] = await Promise.all([
-    // 1. Headline counts (same shape as /stats)
     Promise.all([
       User.countDocuments(),
       Translation.countDocuments(),
       PredictionLog.countDocuments(),
       Feedback.countDocuments(),
     ]),
-    // 2. Activity buckets
     Promise.all([
       Translation.countDocuments({ createdAt: { $gte: today } }),
       Translation.countDocuments({ createdAt: { $gte: monthAgo } }),
@@ -103,7 +112,6 @@ async function getAnalytics() {
         { $sort: { _id: 1 } },
       ]),
     ]),
-    // 3. Model quality: confidence + latency from real rows only
     Promise.all([
       Translation.aggregate([
         { $match: { confidence: { $ne: null } } },
@@ -114,20 +122,21 @@ async function getAnalytics() {
         { $group: { _id: null, avg: { $avg: '$latencyMs' } } },
       ]),
     ]),
-    // 4. Content mix
     Translation.aggregate([{ $group: { _id: '$type', count: { $sum: 1 } } }]),
     Translation.aggregate([{ $group: { _id: '$engine', count: { $sum: 1 } } }]),
     Translation.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]),
-    // 5. Top gestures (only named — empty gesture rows are letters)
     Translation.aggregate([
       { $match: { gesture: { $ne: '' } } },
       { $group: { _id: '$gesture', count: { $sum: 1 } } },
       { $sort: { count: -1 } },
       { $limit: 10 },
     ]),
-    // 6. Engagement: distinct active users + rows carrying user speech
     Promise.all([
-      Translation.distinct('userId', { createdAt: { $gte: monthAgo } }).then((ids) => ids.length),
+      Translation.aggregate([
+        { $match: { createdAt: { $gte: monthAgo } } },
+        { $group: { _id: '$userId' } },
+        { $count: 'n' },
+      ]).then((res) => res[0]?.n ?? 0),
       Translation.countDocuments({ userSpeech: { $ne: '' } }),
     ]),
   ]);

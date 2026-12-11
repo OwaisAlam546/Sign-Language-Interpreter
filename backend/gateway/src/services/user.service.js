@@ -45,9 +45,9 @@ async function changePassword(userId, { currentPassword, newPassword }) {
 // Shares the same cascade as the admin flow — one purge util, two
 // callers — so no code path can forget a collection.
 async function deleteAccount(userId) {
-  await purgeUserData(userId); // sessions die here → all tokens invalid
   const user = await User.findByIdAndDelete(userId);
   if (!user) throw new ApiError(404, 'USER_NOT_FOUND', 'User does not exist.');
+  await purgeUserData(userId);
   return user;
 }
 

@@ -8,7 +8,7 @@ module.exports = {
   COOKIE: {
     REFRESH: 'refreshToken',
     MAX_AGE_DAYS: 7,
-    PATH: '/',
+    PATH: '/api/v1/auth',
   },
 
   TRANSLATION_TYPES: ['letter', 'word', 'phrase'],
@@ -23,7 +23,11 @@ module.exports = {
 
   RATE_LIMITS: {
     API_WINDOW_MS: 15 * 60 * 1000, // 15 minutes
-    API_MAX: 120, // 120 requests per window per IP
-    AUTH_MAX: 10, // stricter for credential endpoints (brute force)
+    API_MAX: 120,
+    AUTH_MAX: 10,
+    AI_WINDOW_MS: 60 * 1000, // 1 minute
+    AI_MAX: 60,
+    CONTACT_WINDOW_MS: 15 * 60 * 1000,
+    CONTACT_MAX: 5,
   },
 };

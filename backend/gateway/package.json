@@ -11,7 +11,8 @@
     "start": "node src/server.js",
     "seed": "node src/seed/gestures.seed.js && node src/seed/admin.seed.js",
     "verify": "node scripts/verify.js",
-    "test": "node scripts/verify.js"
+    "test:security": "node scripts/security-tests.js",
+    "test": "node scripts/security-tests.js && node scripts/verify.js"
   },
   "dependencies": {
     "axios": "^1.7.9",

@@ -1,7 +1,5 @@
 // ─────────────────────────────────────────────────────────────
 //  routes/index.js — ROUTER AGGREGATOR
-//  Mounts every feature router under /api/v1. Adding a feature =
-//  one new folder + one line here.
 // ─────────────────────────────────────────────────────────────
 const express = require('express');
 
@@ -16,6 +14,7 @@ const settingRoutes = require('./setting.routes');
 const healthRoutes = require('./health.routes');
 const aiRoutes = require('./ai.routes');
 const analyticsRoutes = require('./analytics.routes');
+const contactRoutes = require('./contact.routes');
 
 const api = express.Router();
 
@@ -27,8 +26,9 @@ api.use('/translations', translationRoutes);
 api.use('/feedback', feedbackRoutes);
 api.use('/notifications', notificationRoutes);
 api.use('/settings', settingRoutes);
-api.use('/ai', aiRoutes);           // Phase 9: FastAPI proxy (model-status, predict, tts…)
-api.use('/analytics', analyticsRoutes); // Phase 11: chart-ready dashboard (user's own view)
-api.use('/health', healthRoutes); // versioned alias for the probe
+api.use('/ai', aiRoutes);
+api.use('/analytics', analyticsRoutes);
+api.use('/contact', contactRoutes);
+api.use('/health', healthRoutes);
 
 module.exports = { api, health: healthRoutes };

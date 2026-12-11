@@ -1,18 +1,44 @@
 // ─────────────────────────────────────────────────────────────
 //  utils/logger.js — STRUCTURED LOGGER
 //  Plain console-based logger with levels and timestamps.
-//  JSON lines in production (parseable), readable text in dev.
+//  Safely serializes Error instances without dumping Axios secrets.
 // ─────────────────────────────────────────────────────────────
 const env = require('../config/env');
 
 const LEVELS = { debug: 10, info: 20, warn: 30, error: 40 };
-const threshold = LEVELS[process.env.LOG_LEVEL || 'info'] || 20;
+const threshold = LEVELS[env.logLevel] || 20;
+
+function safeMeta(meta) {
+  if (meta === undefined || meta === null) return undefined;
+  if (meta instanceof Error) {
+    return {
+      err: {
+        name: meta.name,
+        message: meta.message,
+        code: meta.code,
+        status: meta.status || meta.response?.status,
+        stack: env.isProd ? undefined : meta.stack,
+      },
+    };
+  }
+  if (typeof meta === 'object') return meta;
+  return { detail: String(meta) };
+}
+
+function safeStringify(obj) {
+  try {
+    return JSON.stringify(obj);
+  } catch {
+    return JSON.stringify({ note: 'unserializable log metadata' });
+  }
+}
 
 function write(level, message, meta) {
   if (LEVELS[level] < threshold) return;
+  const serializedMeta = safeMeta(meta);
   const line = env.isProd
-    ? JSON.stringify({ ts: new Date().toISOString(), level, message, ...(meta || {}) })
-    : `[${new Date().toISOString()}] ${level.toUpperCase()} ${message}${meta ? ` ${JSON.stringify(meta)}` : ''}`;
+    ? safeStringify({ ts: new Date().toISOString(), level, message, ...(serializedMeta || {}) })
+    : `[${new Date().toISOString()}] ${level.toUpperCase()} ${message}${serializedMeta ? ` ${safeStringify(serializedMeta)}` : ''}`;
   if (level === 'error') console.error(line);
   else if (level === 'warn') console.warn(line);
   else console.log(line);

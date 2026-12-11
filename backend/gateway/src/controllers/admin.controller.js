@@ -28,7 +28,7 @@ exports.setRole = asyncHandler(async (req, res) => {
 });
 
 exports.removeUser = asyncHandler(async (req, res) => {
-  const user = await adminService.deleteUser(req.params.id);
+  const user = await adminService.deleteUser(req.params.id, req.user.id);
   ApiResponse.ok(res, { user, message: 'User and all their data have been deleted.' });
 });
 

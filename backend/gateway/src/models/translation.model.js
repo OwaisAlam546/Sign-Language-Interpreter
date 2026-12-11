@@ -70,8 +70,8 @@ const translationSchema = new mongoose.Schema(
       enum: ['webcam', 'upload', 'audio'],
       default: 'webcam',
     },
-    errorMessage: { type: String, default: '' }, // populated when status=failed
-    audioUrl: { type: String, default: '' },
+    errorMessage: { type: String, default: '', maxlength: 500 }, // populated when status=failed
+    audioUrl: { type: String, default: '', maxlength: 500 },
   },
   { timestamps: true }
 );
