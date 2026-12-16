@@ -18,6 +18,7 @@ npm install
 npm run dev        # http://localhost:5173
 npm run build      # production bundle (dist/)
 npm run test       # node scripts/smoke-test.mjs (28-class ONNX & asset verification)
+npm run test:dev   # dev & preview browser ONNX runtime verification
 ```
 
 ## Pages & Sections

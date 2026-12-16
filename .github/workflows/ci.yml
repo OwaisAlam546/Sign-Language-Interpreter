@@ -61,6 +61,7 @@ jobs:
       - run: node scripts/test-transitions.mjs
       - run: node scripts/test-batch4-ui-fixes.mjs
       - run: npm run build
+      - run: npm run test:dev
 
   deploy:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
