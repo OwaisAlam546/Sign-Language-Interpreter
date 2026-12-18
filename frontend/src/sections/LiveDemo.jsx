@@ -46,7 +46,7 @@ async function createHandLandmarker() {
 }
 const API_BASE = resolveAiApiBase();
 const STATUS_TIMEOUT_MS = 2500;
-const WINDOW = 12, SAMPLE_MS = 66, DETECT_INTERVAL_MS = 66, MIN_CONFIDENCE = 0.78, STABLE_PREDICTIONS = 5, NEUTRAL_PREDICTIONS = 3, WORD_PAUSE_MS = 1200;
+const WINDOW = 12, SAMPLE_MS = 66, DETECT_INTERVAL_MS = 66, MIN_CONFIDENCE = 0.78, STABLE_PREDICTIONS = 5, NEUTRAL_PREDICTIONS = 3, WORD_PAUSE_MS = 2500;
 const LOCAL_SCORE_WINDOW = 8, LOCAL_COMMIT_STREAK = 10, LOCAL_COMMIT_CONFIDENCE = 0.78;
 
 const WORD_BY_SPELLING = new Map(WORDS.map((word) => [word.pose.filter((letter) => /^[A-Z]$/.test(letter)).join(''), word.name]));
@@ -372,8 +372,16 @@ export default function LiveDemo() {
     }
 
     const requiredStable = isDynamic ? STABLE_FRAMES_DYNAMIC : isWord ? 2 : STABLE_FRAMES_STATIC;
-    // Commit only if armed, stable, and not already committed for this held gesture
-    if (state.armed && state.count >= requiredStable && label !== state.last) {
+    const now = performance.now();
+    const canRepeatStaticLetter =
+      !state.armed &&
+      label === state.last &&
+      /^[A-Z]$/.test(label) &&
+      state.lastCommittedAt > 0 &&
+      now - state.lastCommittedAt >= 1500;
+
+    // Commit if armed & stable for a new gesture, or after holding the same static letter for >= 1.5s
+    if ((state.armed && state.count >= requiredStable && label !== state.last) || canRepeatStaticLetter) {
       logSessionPrediction({
         label,
         confidence: data?.confidence,
@@ -404,6 +412,7 @@ export default function LiveDemo() {
         setRec(recRef.current);
       }
       state.last = label;
+      state.lastCommittedAt = now;
       state.armed = false;
       state.count = 0;
       stateRef.current.localStreak = 0;
@@ -833,92 +842,92 @@ export default function LiveDemo() {
           console.warn('Hand detection frame skipped:', err);
         }
         if (result) {
-        const sourceWidth = video.videoWidth || 640;
-        const sourceHeight = video.videoHeight || 480;
-        const detected = (result.landmarks || []).map((rawLandmarks, index) => {
-          const landmarks = landmarkFilterRef.current.filter(rawLandmarks, sourceWidth, sourceHeight, now);
-          const handednessCategory = result.handedness?.[index]?.[0]?.categoryName || 'Right';
-          return {
-            landmarks,
-            bbox: bboxOf(landmarks),
-            score: result.handedness?.[index]?.[0]?.score || 0,
-            name: handednessCategory,
-            isLeftHand: handednessCategory.toLowerCase() === 'left',
-            gesture: recognizedLabelRef.current || 'HAND',
-            confidence: recognizedLabelRef.current ? recognizedConfidenceRef.current : (result.handedness?.[index]?.[0]?.score || 0),
-          };
-        });
-        if (detected.length !== handsRef.current) {
-          handsRef.current = detected.length;
-          setHands(detected.length);
-        }
-        if (!detected.length) {
-          overlayRef.current?.draw([]);
-          primaryRef.current = null;
-          framesRef.current = [];
-          secFramesRef.current = [];
-          frameTimesRef.current = [];
-          landmarkFilterRef.current.reset();
-          swipeDetectorRef.current?.reset();
-          resetPrediction(true);
-        } else {
-          const primary = primaryRef.current
-            ? detected.reduce((best, hand) =>
-              ((hand.landmarks[0].x - primaryRef.current.x) ** 2 + (hand.landmarks[0].y - primaryRef.current.y) ** 2) <
-                ((best.landmarks[0].x - primaryRef.current.x) ** 2 + (best.landmarks[0].y - primaryRef.current.y) ** 2)
-                ? hand
-                : best
-            )
-            : detected.reduce((best, hand) => (hand.score > best.score ? hand : best));
-          const secondary = detected.find((h) => h !== primary) || null;
-          primaryRef.current = {
-            ...primary.landmarks[0],
-            isLeftHand: primary.isLeftHand,
-          };
-          overlayRef.current?.draw(detected);
+          const sourceWidth = video.videoWidth || 640;
+          const sourceHeight = video.videoHeight || 480;
+          const detected = (result.landmarks || []).map((rawLandmarks, index) => {
+            const landmarks = landmarkFilterRef.current.filter(rawLandmarks, sourceWidth, sourceHeight, now);
+            const handednessCategory = result.handedness?.[index]?.[0]?.categoryName || 'Right';
+            return {
+              landmarks,
+              bbox: bboxOf(landmarks),
+              score: result.handedness?.[index]?.[0]?.score || 0,
+              name: handednessCategory,
+              isLeftHand: handednessCategory.toLowerCase() === 'left',
+              gesture: recognizedLabelRef.current || 'HAND',
+              confidence: recognizedLabelRef.current ? recognizedConfidenceRef.current : (result.handedness?.[index]?.[0]?.score || 0),
+            };
+          });
+          if (detected.length !== handsRef.current) {
+            handsRef.current = detected.length;
+            setHands(detected.length);
+          }
+          if (!detected.length) {
+            overlayRef.current?.draw([]);
+            primaryRef.current = null;
+            framesRef.current = [];
+            secFramesRef.current = [];
+            frameTimesRef.current = [];
+            landmarkFilterRef.current.reset();
+            swipeDetectorRef.current?.reset();
+            resetPrediction(true);
+          } else {
+            const primary = primaryRef.current
+              ? detected.reduce((best, hand) =>
+                ((hand.landmarks[0].x - primaryRef.current.x) ** 2 + (hand.landmarks[0].y - primaryRef.current.y) ** 2) <
+                  ((best.landmarks[0].x - primaryRef.current.x) ** 2 + (best.landmarks[0].y - primaryRef.current.y) ** 2)
+                  ? hand
+                  : best
+              )
+              : detected.reduce((best, hand) => (hand.score > best.score ? hand : best));
+            const secondary = detected.find((h) => h !== primary) || null;
+            primaryRef.current = {
+              ...primary.landmarks[0],
+              isLeftHand: primary.isLeftHand,
+            };
+            overlayRef.current?.draw(detected);
 
-          // Real-Time Horizontal Left-Swipe Gesture Detector
-          const swipeResult = swipeDetectorRef.current.update(primary.landmarks, now, mirrorRef.current);
-          if (swipeResult.triggered) {
-            // Delete exactly one character from the active sentence buffer
-            if (recRef.current.length > 0) {
-              recRef.current = recRef.current.slice(0, -1);
-              setRec(recRef.current);
+            // Real-Time Horizontal Left-Swipe Gesture Detector
+            const swipeResult = swipeDetectorRef.current.update(primary.landmarks, now, mirrorRef.current);
+            if (swipeResult.triggered) {
+              // Delete exactly one character from the active sentence buffer
+              if (recRef.current.length > 0) {
+                recRef.current = recRef.current.slice(0, -1);
+                setRec(recRef.current);
+              }
+              // Suppress accidental alphabet predictions during/after the swipe
+              stateRef.current.candidate = '';
+              stateRef.current.count = 0;
+              lastUiLabelRef.current = '';
+              setGesture('⌫');
+              setRecognitionState('committed');
+              setStatusMessage('Deleted last character (Swipe Left)');
+              swipeSuppressionRef.current = now + 450;
+              if (showDiagnosticsRef.current) {
+                setDiagInfo((prev) => ({
+                  ...prev,
+                  swipeInfo: swipeResult,
+                }));
+              }
             }
-            // Suppress accidental alphabet predictions during/after the swipe
-            stateRef.current.candidate = '';
-            stateRef.current.count = 0;
-            lastUiLabelRef.current = '';
-            setGesture('⌫');
-            setRecognitionState('committed');
-            setStatusMessage('Deleted last character (Swipe Left)');
-            swipeSuppressionRef.current = now + 450;
-            if (showDiagnosticsRef.current) {
-              setDiagInfo((prev) => ({
-                ...prev,
-                swipeInfo: swipeResult,
-              }));
+
+            if (now - lastSampleRef.current >= SAMPLE_MS) {
+              lastSampleRef.current = now;
+              framesRef.current = [...framesRef.current, toHand(primary.landmarks)].slice(-WINDOW);
+              secFramesRef.current = secondary ? [...secFramesRef.current, toHand(secondary.landmarks)].slice(-WINDOW) : [];
+              frameTimesRef.current = [...frameTimesRef.current, now].slice(-WINDOW);
+              if (framesRef.current.length >= 8) {
+                predict(framesRef.current, secFramesRef.current, versionRef.current, frameTimesRef.current);
+              }
             }
           }
-
-          if (now - lastSampleRef.current >= SAMPLE_MS) {
-            lastSampleRef.current = now;
-            framesRef.current = [...framesRef.current, toHand(primary.landmarks)].slice(-WINDOW);
-            secFramesRef.current = secondary ? [...secFramesRef.current, toHand(secondary.landmarks)].slice(-WINDOW) : [];
-            frameTimesRef.current = [...frameTimesRef.current, now].slice(-WINDOW);
-            if (framesRef.current.length >= 8) {
-              predict(framesRef.current, secFramesRef.current, versionRef.current, frameTimesRef.current);
-            }
+          frames += 1;
+          elapsed += now - previous;
+          previous = now;
+          if (elapsed >= 500) {
+            setFps(Math.round((frames * 1000) / elapsed));
+            frames = 0;
+            elapsed = 0;
           }
-        }
-        frames += 1;
-        elapsed += now - previous;
-        previous = now;
-        if (elapsed >= 500) {
-          setFps(Math.round((frames * 1000) / elapsed));
-          frames = 0;
-          elapsed = 0;
-        }
         }
       }
       raf = requestAnimationFrame(loop);
@@ -994,15 +1003,14 @@ export default function LiveDemo() {
               {/* Badge 1: Browser ONNX */}
               <span className="glass-frosted inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 font-mono text-[10px] uppercase tracking-widest text-slate-200 border border-white/12 shadow-md">
                 <span
-                  className={`h-2 w-2 rounded-full ${
-                    onnxStatus === 'ready'
-                      ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]'
-                      : onnxStatus === 'loading'
-                        ? 'bg-amber-400 animate-pulse'
-                        : onnxStatus === 'error'
-                          ? 'bg-rose-400'
-                          : 'bg-slate-500'
-                  }`}
+                  className={`h-2 w-2 rounded-full ${onnxStatus === 'ready'
+                    ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]'
+                    : onnxStatus === 'loading'
+                      ? 'bg-amber-400 animate-pulse'
+                      : onnxStatus === 'error'
+                        ? 'bg-rose-400'
+                        : 'bg-slate-500'
+                    }`}
                 />
                 {onnxStatus === 'ready'
                   ? 'Browser ONNX Active'
@@ -1016,11 +1024,10 @@ export default function LiveDemo() {
               {/* Badge 2: MediaPipe */}
               <span className="glass-frosted inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 font-mono text-[10px] uppercase tracking-widest text-slate-200 border border-white/12 shadow-md">
                 <span
-                  className={`h-2 w-2 rounded-full ${
-                    trackerReady && run
-                      ? 'bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.8)]'
-                      : 'bg-slate-500'
-                  }`}
+                  className={`h-2 w-2 rounded-full ${trackerReady && run
+                    ? 'bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.8)]'
+                    : 'bg-slate-500'
+                    }`}
                 />
                 {trackerReady && run ? 'MediaPipe Active' : 'MediaPipe Standby'}
               </span>
@@ -1028,11 +1035,10 @@ export default function LiveDemo() {
               {/* Badge 3: Camera */}
               <span className="glass-frosted inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 font-mono text-[10px] uppercase tracking-widest text-slate-200 border border-white/12 shadow-md">
                 <span
-                  className={`h-2 w-2 rounded-full ${
-                    camOn && run
-                      ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]'
-                      : 'bg-slate-500'
-                  }`}
+                  className={`h-2 w-2 rounded-full ${camOn && run
+                    ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]'
+                    : 'bg-slate-500'
+                    }`}
                 />
                 {camOn && run ? 'Camera Live' : 'Camera Standby'}
               </span>
@@ -1040,13 +1046,12 @@ export default function LiveDemo() {
               {/* Badge 4: Backend Status */}
               <span className="glass-frosted inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 font-mono text-[10px] uppercase tracking-widest text-slate-200 border border-white/12 shadow-md">
                 <span
-                  className={`h-2 w-2 rounded-full ${
-                    backendStatus === 'available'
-                      ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]'
-                      : backendStatus === 'checking'
-                        ? 'bg-amber-400 animate-pulse'
-                        : 'bg-slate-500'
-                  }`}
+                  className={`h-2 w-2 rounded-full ${backendStatus === 'available'
+                    ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]'
+                    : backendStatus === 'checking'
+                      ? 'bg-amber-400 animate-pulse'
+                      : 'bg-slate-500'
+                    }`}
                 />
                 {backendStatus === 'available'
                   ? 'Backend Available'
@@ -1067,8 +1072,8 @@ export default function LiveDemo() {
                 type="button"
                 onClick={() => setShowDiagnostics((prev) => !prev)}
                 className={`glass-card inline-flex items-center gap-2 rounded-full border px-4 py-2.5 font-mono text-[10px] uppercase tracking-widest shadow-lg backdrop-blur-xl transition-all ${showDiagnostics
-                    ? 'border-cyan-400 bg-cyan-400/20 text-cyan-200 shadow-[0_0_12px_rgba(34,211,238,0.3)]'
-                    : 'border-white/12 bg-slate-950/80 text-slate-200 hover:border-cyan-400/40'
+                  ? 'border-cyan-400 bg-cyan-400/20 text-cyan-200 shadow-[0_0_12px_rgba(34,211,238,0.3)]'
+                  : 'border-white/12 bg-slate-950/80 text-slate-200 hover:border-cyan-400/40'
                   }`}
                 aria-pressed={showDiagnostics}
               >
@@ -1122,11 +1127,10 @@ export default function LiveDemo() {
         )}
 
         <div
-          className={`grid gap-5 xl:gap-6 items-stretch ${
-            showDiagnostics
-              ? 'lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_minmax(0,1.05fr)]'
-              : 'lg:grid-cols-[1.5fr_1fr]'
-          }`}
+          className={`grid gap-5 xl:gap-6 items-stretch ${showDiagnostics
+            ? 'lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_minmax(0,1.05fr)]'
+            : 'lg:grid-cols-[1.5fr_1fr]'
+            }`}
         >
           {/* Left: Camera Viewport Card */}
           <Reveal delay={0.1} className="h-full min-w-0">
@@ -1221,9 +1225,8 @@ export default function LiveDemo() {
                         key={`${character}-${index}`}
                         aria-label={character === ' ' ? 'Space' : character}
                         title={character === ' ' ? 'Space' : undefined}
-                        className={`inline-grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-xl border border-cyan-400/40 bg-cyan-400/15 font-bold text-white shadow-[0_0_12px_rgba(34,211,238,0.3)] ${
-                          character === ' ' ? 'font-mono text-xs text-cyan-300/80' : 'font-display text-lg'
-                        }`}
+                        className={`inline-grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-xl border border-cyan-400/40 bg-cyan-400/15 font-bold text-white shadow-[0_0_12px_rgba(34,211,238,0.3)] ${character === ' ' ? 'font-mono text-xs text-cyan-300/80' : 'font-display text-lg'
+                          }`}
                       >
                         {character === ' ' ? '␣' : character}
                       </span>
@@ -1257,8 +1260,8 @@ export default function LiveDemo() {
                       <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-slate-400">Committed Words</div>
                       {statusMessage && (
                         <span className={`inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-0.5 font-mono text-[9px] uppercase tracking-wider ${recognitionState === 'transitioning'
-                            ? 'border border-amber-400/40 bg-amber-400/10 text-amber-300 animate-pulse'
-                            : 'border border-cyan-400/40 bg-cyan-400/10 text-cyan-300'
+                          ? 'border border-amber-400/40 bg-amber-400/10 text-amber-300 animate-pulse'
+                          : 'border border-cyan-400/40 bg-cyan-400/10 text-cyan-300'
                           }`}>
                           <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${recognitionState === 'transitioning' ? 'bg-amber-400' : 'bg-cyan-400'}`} />
                           <span className="truncate">{statusMessage}</span>
@@ -1346,10 +1349,10 @@ export default function LiveDemo() {
                   <div className="rounded-xl border border-[#C5D0DC] dark:border-white/10 bg-[#F0F3F7] dark:bg-white/[0.02] p-2.5 min-w-0">
                     <div className="font-mono text-[9px] uppercase tracking-wider text-slate-600 dark:text-slate-400">State / Streak</div>
                     <div className={`font-mono text-xs font-semibold truncate ${diagInfo.state === 'Stable'
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : diagInfo.state === 'Transitioning'
-                          ? 'text-amber-600 dark:text-amber-400'
-                          : 'text-slate-700 dark:text-slate-300'
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : diagInfo.state === 'Transitioning'
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : 'text-slate-700 dark:text-slate-300'
                       }`}>
                       {diagInfo.state} ({diagInfo.stableCount || 0}f)
                     </div>
@@ -1394,26 +1397,24 @@ export default function LiveDemo() {
                 <div className="rounded-xl border border-cyan-500/25 bg-[#F0F3F7] dark:bg-cyan-950/20 p-2.5">
                   <div className="flex items-center justify-between gap-2 border-b border-cyan-500/20 pb-1.5 mb-2">
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                        diagInfo.swipeInfo?.status === 'TRIGGERED'
-                          ? 'bg-rose-400 animate-ping'
-                          : diagInfo.swipeInfo?.status === 'ARMED'
+                      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${diagInfo.swipeInfo?.status === 'TRIGGERED'
+                        ? 'bg-rose-400 animate-ping'
+                        : diagInfo.swipeInfo?.status === 'ARMED'
                           ? 'bg-emerald-400'
                           : 'bg-amber-400'
-                      }`} />
+                        }`} />
                       <span className="font-mono text-[9px] uppercase tracking-wider text-[#087F9B] dark:text-cyan-300 font-bold truncate">
                         Motion · Swipe-to-Delete
                       </span>
                     </div>
-                    <span className={`font-mono text-[9px] px-2 py-0.5 rounded-full font-bold uppercase shrink-0 ${
-                      diagInfo.swipeInfo?.status === 'TRIGGERED'
-                        ? 'bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/40 animate-pulse'
-                        : diagInfo.swipeInfo?.status === 'COOLDOWN' || diagInfo.swipeInfo?.status === 'SETTLING'
+                    <span className={`font-mono text-[9px] px-2 py-0.5 rounded-full font-bold uppercase shrink-0 ${diagInfo.swipeInfo?.status === 'TRIGGERED'
+                      ? 'bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/40 animate-pulse'
+                      : diagInfo.swipeInfo?.status === 'COOLDOWN' || diagInfo.swipeInfo?.status === 'SETTLING'
                         ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30'
                         : diagInfo.swipeInfo?.status === 'ARMED'
-                        ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
-                        : 'bg-slate-200 dark:bg-slate-700/30 text-slate-700 dark:text-slate-400'
-                    }`}>
+                          ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
+                          : 'bg-slate-200 dark:bg-slate-700/30 text-slate-700 dark:text-slate-400'
+                      }`}>
                       {diagInfo.swipeInfo?.status || 'IDLE'}
                     </span>
                   </div>

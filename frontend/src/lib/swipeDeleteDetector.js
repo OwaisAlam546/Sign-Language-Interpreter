@@ -16,11 +16,11 @@
  */
 
 export const DEFAULT_SWIPE_CONFIG = Object.freeze({
-  minDisplacement: 0.70,     // Minimum normalized horizontal displacement (in palm-widths)
-  minVelocity: 2.0,          // Minimum normalized horizontal velocity (palm-widths / second)
+  minDisplacement: 0.55,     // Minimum normalized horizontal displacement (in palm-widths)
+  minVelocity: 1.35,         // Minimum normalized horizontal velocity (palm-widths / second)
   dominanceRatio: 1.20,      // Horizontal displacement must exceed vertical by this ratio
   minWindowMs: 80,           // Minimum gesture duration window in milliseconds
-  maxWindowMs: 450,          // Maximum gesture duration window in milliseconds
+  maxWindowMs: 550,          // Maximum gesture duration window in milliseconds
   cooldownMs: 600,           // Cooldown period after a triggered swipe before re-arming
   settledVelocity: 0.75,     // Hand velocity must fall below this to consider the hand settled
   bufferCapacity: 12,        // Maximum number of rolling history frames
