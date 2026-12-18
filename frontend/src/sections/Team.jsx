@@ -45,7 +45,7 @@ const TEAM_MEMBERS = [
     ],
     bio: 'Lead architect of SignSpeak AI. Conceptualized the end-to-end vision, curated the gesture landmark datasets, trained the deep neural recognition models, and engineered the FastAPI and Express integration.',
     github: 'https://github.com/OwaisAlam546',
-    linkedin: '',
+    linkedin: 'https://www.linkedin.com/in/mohammed-owais-alam-3a154533b/',
   },
   {
     name: 'Raman Bharadwaj',

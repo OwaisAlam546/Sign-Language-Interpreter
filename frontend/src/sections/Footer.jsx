@@ -15,7 +15,7 @@ const QUICK = [
 
 const SOCIALS = [
   { icon: FiGithub, href: 'https://github.com/OwaisAlam546/Sign-Language-Interpreter', label: 'GitHub' },
-  { icon: FiLinkedin, href: 'https://www.linkedin.com/in/niranjan-m-108b03345/', label: 'LinkedIn' },
+  { icon: FiLinkedin, href: 'https://www.linkedin.com/in/mohammed-owais-alam-3a154533b/', label: 'LinkedIn' },
   { icon: FiMail, href: 'mailto:tempremail544@gmail.com', label: 'Email' },
 ];
 
