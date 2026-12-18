@@ -133,21 +133,27 @@ async function streamTranslationExport(userId, format, res) {
     .lean()
     .cursor();
 
-  if (fmt === 'json') {
-    res.write('[\n');
-    let first = true;
-    for await (const doc of cursor) {
-      const prefix = first ? '' : ',\n';
-      first = false;
-      res.write(prefix + JSON.stringify(serializeExportRow(doc)));
+  try {
+    if (fmt === 'json') {
+      res.write('[\n');
+      let first = true;
+      for await (const doc of cursor) {
+        if (res.destroyed) break;
+        const prefix = first ? '' : ',\n';
+        first = false;
+        res.write(prefix + JSON.stringify(serializeExportRow(doc)));
+      }
+      if (!res.destroyed) res.write('\n]');
+      return;
     }
-    res.write('\n]');
-    return;
-  }
 
-  res.write('\ufeff' + CSV_HEADERS.map((h) => `"${h}"`).join(',') + '\n');
-  for await (const doc of cursor) {
-    res.write(formatCsvRow(serializeExportRow(doc)) + '\n');
+    res.write('\ufeff' + CSV_HEADERS.map((h) => `"${h}"`).join(',') + '\n');
+    for await (const doc of cursor) {
+      if (res.destroyed) break;
+      res.write(formatCsvRow(serializeExportRow(doc)) + '\n');
+    }
+  } finally {
+    await cursor.close().catch(() => {});
   }
 }
 

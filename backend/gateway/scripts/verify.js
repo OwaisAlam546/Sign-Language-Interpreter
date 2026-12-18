@@ -119,9 +119,9 @@ process.env.AI_TIMEOUT_MS = '150'; // fast budget: the 504 test must not stall t
 
   // ═══ DICTIONARY ═════════════════════════════════════════════
   const all = await req('GET', '/api/v1/gestures');
-  check('GET /gestures → 36 seeded', all.status === 200 && all.data.data.gestures.length === 36);
-  const gWord = await req('GET', '/api/v1/gestures?category=word&q=hello');
-  check('GET /gestures?category=word&q=hello → 1', gWord.status === 200 && gWord.data.data.gestures.length === 1);
+  check('GET /gestures → 28 seeded', all.status === 200 && all.data.data.gestures.length === 28);
+  const gCtrl = await req('GET', '/api/v1/gestures?category=control&q=space');
+  check('GET /gestures?category=control&q=space → 1', gCtrl.status === 200 && gCtrl.data.data.gestures.length === 1);
   const gA = await req('GET', '/api/v1/gestures/A');
   check('GET /gestures/A → 200', gA.status === 200 && gA.data.data.gesture.label === 'A');
   const gZZ = await req('GET', '/api/v1/gestures/ZZ');

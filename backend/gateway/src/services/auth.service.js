@@ -79,8 +79,13 @@ async function verifyEmail(token) {
 async function resendVerification({ email }) {
   const user = await User.findOne({ email });
   if (user && !user.isEmailVerified) {
-    // In production, dispatch asynchronously or tolerate delay uniformly
-    await sendVerificationEmailSafely(user);
+    if (env.isTest) {
+      await sendVerificationEmailSafely(user);
+    } else {
+      setImmediate(() => {
+        sendVerificationEmailSafely(user).catch(() => {});
+      });
+    }
   }
 }
 
@@ -136,7 +141,13 @@ async function logoutUser(refreshToken) {
 async function forgotPassword({ email }) {
   const user = await User.findOne({ email }).select('+password');
   if (!user) return;
-  await sendPasswordResetEmailSafely(user);
+  if (env.isTest) {
+    await sendPasswordResetEmailSafely(user);
+  } else {
+    setImmediate(() => {
+      sendPasswordResetEmailSafely(user).catch(() => {});
+    });
+  }
 }
 
 async function resetPassword({ token, password }) {

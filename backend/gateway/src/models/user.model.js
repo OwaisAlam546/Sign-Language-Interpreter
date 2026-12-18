@@ -38,6 +38,7 @@ const userSchema = new mongoose.Schema(
     isEmailVerified: { type: Boolean, default: false },
     avatarUrl: { type: String, default: '' },
     passwordChangedAt: { type: Date, default: null, select: false },
+    tokenVersion: { type: Number, default: 0 },
   },
   { timestamps: true }
 );
@@ -49,6 +50,7 @@ userSchema.pre('save', async function hashPassword(next) {
   this.password = await passwordService.hashPassword(this.password);
   if (!this.isNew) {
     this.passwordChangedAt = new Date();
+    this.tokenVersion = (this.tokenVersion || 0) + 1;
   }
   next();
 });
@@ -63,6 +65,7 @@ userSchema.set('toJSON', {
   transform(_doc, ret) {
     delete ret.password;
     delete ret.passwordChangedAt;
+    delete ret.tokenVersion;
     delete ret.__v;
     return ret;
   },

@@ -26,7 +26,7 @@ async function auth(req, res, next) {
 
   try {
     const user = await User.findById(payload.sub)
-      .select('role isEmailVerified passwordChangedAt')
+      .select('role isEmailVerified passwordChangedAt tokenVersion')
       .lean();
 
     if (!user) {
@@ -35,6 +35,10 @@ async function auth(req, res, next) {
 
     if (env.requireEmailVerification && !user.isEmailVerified) {
       return next(new ApiError(403, 'EMAIL_NOT_VERIFIED', 'Please verify your email before continuing.'));
+    }
+
+    if (payload.tv !== undefined && payload.tv !== (user.tokenVersion ?? 0)) {
+      return next(new ApiError(401, 'INVALID_TOKEN', 'Your session is invalid or has expired.'));
     }
 
     if (user.passwordChangedAt && payload.iat) {

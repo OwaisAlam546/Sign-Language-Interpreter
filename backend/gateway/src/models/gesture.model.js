@@ -17,7 +17,7 @@ const gestureSchema = new mongoose.Schema(
     },
     category: {
       type: String,
-      enum: ['letter', 'word'],
+      enum: ['letter', 'control'],
       required: true,
       index: true,
     },

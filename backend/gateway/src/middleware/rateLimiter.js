@@ -15,7 +15,7 @@ const api = rateLimit({
   limit: RATE_LIMITS.API_MAX,
   standardHeaders: 'draft-7',
   legacyHeaders: false,
-  skip: () => env.isTest,
+  skip: (req) => env.isTest || req.path.startsWith('/ai'),
   message: envelope('Too many requests — please slow down.'),
 });
 
@@ -37,6 +37,15 @@ const ai = rateLimit({
   message: envelope('Too many AI inference requests — please slow down.'),
 });
 
+const health = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 30,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  skip: () => env.isTest,
+  message: envelope('Too many health probe requests — please slow down.'),
+});
+
 const contact = rateLimit({
   windowMs: RATE_LIMITS.CONTACT_WINDOW_MS,
   limit: RATE_LIMITS.CONTACT_MAX,
@@ -46,4 +55,4 @@ const contact = rateLimit({
   message: envelope('Too many contact submissions — please try again later.'),
 });
 
-module.exports = { api, auth, ai, contact };
+module.exports = { api, auth, ai, health, contact };

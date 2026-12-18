@@ -22,9 +22,11 @@ async function listMine(userId) {
 // Upsert: same (userId, key) pair can never duplicate (unique index)
 // — setting a key twice just overwrites the stored value.
 async function setKey(userId, { key, value, description }) {
+  const $set = { value };
+  if (description !== undefined) $set.description = description;
   return Setting.findOneAndUpdate(
     { userId, key },
-    { $set: { value, description: description || '' } },
+    { $set },
     { new: true, upsert: true, runValidators: true }
   );
 }

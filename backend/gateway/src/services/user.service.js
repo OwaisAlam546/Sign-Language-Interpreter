@@ -45,10 +45,19 @@ async function changePassword(userId, { currentPassword, newPassword }) {
 // Shares the same cascade as the admin flow — one purge util, two
 // callers — so no code path can forget a collection.
 async function deleteAccount(userId) {
+  const existing = await User.findById(userId);
+  if (!existing) throw new ApiError(404, 'USER_NOT_FOUND', 'User does not exist.');
+
+  if (existing.role === 'admin') {
+    const otherAdmins = await User.countDocuments({ role: 'admin', _id: { $ne: existing._id } });
+    if (otherAdmins === 0) {
+      throw new ApiError(400, 'LAST_ADMIN', 'Cannot delete the last remaining administrator.');
+    }
+  }
+
   const user = await User.findByIdAndDelete(userId);
-  if (!user) throw new ApiError(404, 'USER_NOT_FOUND', 'User does not exist.');
   await purgeUserData(userId);
-  return user;
+  return user || existing;
 }
 
 module.exports = { getProfile, updateProfile, changePassword, deleteAccount };

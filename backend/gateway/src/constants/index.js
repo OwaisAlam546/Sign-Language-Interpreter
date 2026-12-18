@@ -12,7 +12,7 @@ module.exports = {
   },
 
   TRANSLATION_TYPES: ['letter', 'word', 'phrase'],
-  GESTURE_CATEGORIES: ['letter', 'word'],
+  GESTURE_CATEGORIES: ['letter', 'control'],
   DIFFICULTY_LEVELS: ['easy', 'medium', 'hard'],
 
   PAGINATION: {

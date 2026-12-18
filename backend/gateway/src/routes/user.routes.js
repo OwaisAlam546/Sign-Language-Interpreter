@@ -5,6 +5,7 @@ const express = require('express');
 const Joi = require('joi');
 const auth = require('../middleware/auth');
 const validate = require('../middleware/validate');
+const rateLimiter = require('../middleware/rateLimiter');
 const userController = require('../controllers/user.controller');
 
 const router = express.Router();
@@ -29,6 +30,6 @@ router.use(auth);
 router.get('/me', userController.getMe);
 router.patch('/me', validate(updateSchema), userController.updateMe);
 router.delete('/me', userController.deleteAccount);
-router.patch('/change-password', validate(changePasswordSchema), userController.changePassword);
+router.patch('/change-password', rateLimiter.auth, validate(changePasswordSchema), userController.changePassword);
 
 module.exports = router;

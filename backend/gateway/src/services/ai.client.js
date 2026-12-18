@@ -15,6 +15,26 @@ const http = axios.create({
 const MAX_RETRIES = 2;
 const BACKOFF_MS = 25;
 const NETWORK_CODES = ['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND', 'EPIPE'];
+const CIRCUIT_FAILURE_THRESHOLD = 5;
+const CIRCUIT_OPEN_MS = 15000;
+
+let consecutiveFailures = 0;
+let circuitOpenUntil = 0;
+
+function recordSuccess() {
+  consecutiveFailures = 0;
+  circuitOpenUntil = 0;
+}
+
+function recordFailure(err) {
+  const status = err?.response?.status;
+  if (!status || status >= 500 || err.code === 'ECONNABORTED' || NETWORK_CODES.includes(err.code)) {
+    consecutiveFailures += 1;
+    if (consecutiveFailures >= CIRCUIT_FAILURE_THRESHOLD) {
+      circuitOpenUntil = Date.now() + CIRCUIT_OPEN_MS;
+    }
+  }
+}
 
 const isRetryable = (method, err) => {
   const upper = String(method || '').toUpperCase();
@@ -29,7 +49,11 @@ async function parseErrorBody(rawData) {
     let total = 0;
     for await (const chunk of rawData) {
       total += chunk.length;
-      if (total <= 65536) chunks.push(chunk);
+      if (total > 65536) {
+        if (typeof rawData.destroy === 'function') rawData.destroy();
+        break;
+      }
+      chunks.push(chunk);
     }
     try {
       return JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -63,6 +87,10 @@ async function fail(err) {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function call(method, path, body = {}, { stream = false } = {}) {
+  if (!env.isTest && circuitOpenUntil > Date.now()) {
+    throw new ApiError(503, 'AI_SERVICE_UNAVAILABLE', 'AI inference service is temporarily circuit-broken.');
+  }
+
   let retries = MAX_RETRIES;
   const headers = env.aiInternalSecret ? { 'X-Internal-Token': env.aiInternalSecret } : undefined;
 
@@ -75,6 +103,7 @@ async function call(method, path, body = {}, { stream = false } = {}) {
         headers,
         responseType: stream ? 'stream' : 'json',
       });
+      recordSuccess();
       if (!stream) return data;
       return { stream: data, headers: respHeaders };
     } catch (err) {
@@ -84,6 +113,7 @@ async function call(method, path, body = {}, { stream = false } = {}) {
         await sleep(BACKOFF_MS * (MAX_RETRIES - retries));
         continue;
       }
+      recordFailure(err);
       throw await fail(err);
     }
   }

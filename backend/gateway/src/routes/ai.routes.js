@@ -21,11 +21,19 @@ const landmarkPointSchema = Joi.array().items(Joi.number()).length(3);
 const handLandmarksSchema = Joi.array().items(landmarkPointSchema).length(21);
 
 const predictSchema = Joi.object({
-  hand: Joi.array().min(1).max(63).required(),
+  hand: Joi.array()
+    .items(Joi.alternatives().try(Joi.number(), landmarkPointSchema))
+    .min(1)
+    .max(63)
+    .required(),
 });
 
 const predictSequenceSchema = Joi.object({
-  frames: Joi.array().min(1).max(120).required(),
+  frames: Joi.array()
+    .items(Joi.alternatives().try(Joi.number(), handLandmarksSchema))
+    .min(1)
+    .max(120)
+    .required(),
   strategy: Joi.string().valid('majority', 'average').default('majority'),
 });
 
@@ -106,7 +114,9 @@ router.post('/tts', auth, rateLimiter.ai, validate(ttsSchema), asyncHandler(asyn
   }
 
   res.status(200);
-  if (headers['content-type']) res.set('Content-Type', headers['content-type']);
+  const rawType = String(headers['content-type'] || '').split(';')[0].trim();
+  const safeContentType = /^audio\/[a-z0-9.+-]+$/i.test(rawType) ? rawType : 'application/octet-stream';
+  res.set('Content-Type', safeContentType);
   if (headers['content-length']) res.set('Content-Length', headers['content-length']);
   res.on('close', () => {
     if (!stream.destroyed) stream.destroy();

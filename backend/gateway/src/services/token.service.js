@@ -18,7 +18,12 @@ const passwordFingerprint = (passwordHash) => sha256(String(passwordHash || ''))
 // ── Access tokens ────────────────────────────────────────────
 function signAccessToken(user) {
   return jwt.sign(
-    { sub: user._id.toString(), role: user.role, typ: 'access' },
+    {
+      sub: user._id.toString(),
+      role: user.role,
+      tv: user.tokenVersion ?? 0,
+      typ: 'access',
+    },
     env.jwtAccessSecret,
     { expiresIn: env.accessTokenTtl }
   );
@@ -49,7 +54,7 @@ function signRefreshToken(user) {
 function verifyRefreshToken(token) {
   try {
     const payload = jwt.verify(token, env.jwtRefreshSecret);
-    if (!payload || !payload.sub || (payload.typ && payload.typ !== 'refresh')) {
+    if (!payload || !payload.sub || payload.typ !== 'refresh') {
       throw new ApiError(401, 'INVALID_REFRESH_TOKEN', 'Refresh token is invalid or expired.');
     }
     return payload;

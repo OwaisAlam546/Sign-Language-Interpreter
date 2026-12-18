@@ -46,7 +46,7 @@ router.post('/login', rateLimiter.auth, validate(loginSchema), authController.lo
 router.post('/refresh', authController.refresh);
 router.post('/logout', authController.logout);
 
-router.get('/verify-email', validate(verifyEmailQuerySchema, 'query'), authController.verifyEmail);
+router.get('/verify-email', rateLimiter.auth, validate(verifyEmailQuerySchema, 'query'), authController.verifyEmail);
 router.post('/resend-verification', rateLimiter.auth, validate(emailOnlySchema), authController.resendVerification);
 
 router.post('/forgot-password', rateLimiter.auth, validate(emailOnlySchema), authController.forgotPassword);

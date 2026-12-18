@@ -60,26 +60,59 @@ function resetPasswordEmail({ name, link }) {
   };
 }
 
-function contactInquiryEmail({ name, email, role, subject, message }) {
-  const safeName = escapeHtml(name);
-  const safeEmail = escapeHtml(email);
-  const safeRole = escapeHtml(role || 'Not specified');
-  const safeSubject = escapeHtml(subject);
-  const safeMessage = escapeHtml(message).replace(/\n/g, '<br/>');
+function sanitizeHeaderValue(value) {
+  // Strip CR, LF, NUL, and ASCII control characters to prevent email header injection
+  return String(value ?? '')
+    .replace(/[\r\n\u0000-\u001F\u007F]+/g, ' ')
+    .trim();
+}
+
+function contactInquiryEmail({ name, email, role, subject, message, submittedAt = new Date() }) {
+  const cleanName = sanitizeHeaderValue(name);
+  const cleanEmail = sanitizeHeaderValue(email);
+  const cleanRole = sanitizeHeaderValue(role) || 'Not specified';
+  const cleanSubject = sanitizeHeaderValue(subject).slice(0, 150);
+  const timestamp = submittedAt instanceof Date ? submittedAt : new Date(submittedAt);
+  const formattedTime = Number.isNaN(timestamp.getTime())
+    ? new Date().toISOString()
+    : `${timestamp.toISOString().replace('T', ' ').slice(0, 19)} UTC`;
+
+  const safeName = escapeHtml(cleanName);
+  const safeEmail = escapeHtml(cleanEmail);
+  const safeRole = escapeHtml(cleanRole);
+  const safeSubject = escapeHtml(cleanSubject);
+  const safeTime = escapeHtml(formattedTime);
+  const safeMessage = escapeHtml(String(message ?? '').trim()).replace(/\n/g, '<br/>');
+
   return {
-    subject: `[SignSpeak Contact] ${String(subject || '').replace(/[\r\n]+/g, ' ').slice(0, 120)}`,
+    subject: `[SignSpeak Contact] ${cleanSubject.slice(0, 120)}`,
     text:
-      `New inquiry via SignSpeak AI Contact Form\n\n` +
-      `Name: ${name}\nEmail: ${email}\nRole: ${role || 'Not specified'}\nSubject: ${subject}\n\n` +
-      `${message}\n`,
+      `New inquiry via SignSpeak AI Contact Form\n` +
+      `Submitted: ${formattedTime}\n\n` +
+      `Name:    ${cleanName}\n` +
+      `Email:   ${cleanEmail}\n` +
+      `Role:    ${cleanRole}\n` +
+      `Subject: ${cleanSubject}\n\n` +
+      `Message:\n${String(message ?? '').trim()}\n`,
     html:
-      `<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;background:#0B0F19;color:#E2E8F0;border-radius:12px;padding:28px">` +
-      `<h2 style="color:#38BDF8;margin-top:0">SignSpeak&nbsp;AI Contact Inquiry</h2>` +
-      `<p><strong>Name:</strong> ${safeName}<br/><strong>Email:</strong> ${safeEmail}<br/><strong>Role:</strong> ${safeRole}<br/><strong>Subject:</strong> ${safeSubject}</p>` +
-      `<hr style="border-color:#1E293B;margin:16px 0"/>` +
-      `<p style="white-space:pre-line">${safeMessage}</p>` +
+      `<div style="font-family:Arial,sans-serif;max-width:580px;margin:0 auto;background:#0B0F19;color:#E2E8F0;border-radius:12px;padding:28px;border:1px solid #1E293B">` +
+      `<h2 style="color:#38BDF8;margin:0 0 6px">SignSpeak&nbsp;AI Contact Inquiry</h2>` +
+      `<p style="color:#94A3B8;font-size:12px;margin:0 0 18px">Submitted on ${safeTime}</p>` +
+      `<table style="width:100%;border-collapse:collapse;font-size:14px;margin-bottom:16px">` +
+      `<tr><td style="padding:6px 0;color:#94A3B8;width:90px"><strong>Name</strong></td><td style="padding:6px 0;color:#F8FAFC">${safeName}</td></tr>` +
+      `<tr><td style="padding:6px 0;color:#94A3B8"><strong>Email</strong></td><td style="padding:6px 0"><a href="mailto:${safeEmail}" style="color:#38BDF8;text-decoration:none">${safeEmail}</a></td></tr>` +
+      `<tr><td style="padding:6px 0;color:#94A3B8"><strong>Role</strong></td><td style="padding:6px 0;color:#F8FAFC">${safeRole}</td></tr>` +
+      `<tr><td style="padding:6px 0;color:#94A3B8"><strong>Subject</strong></td><td style="padding:6px 0;color:#F8FAFC">${safeSubject}</td></tr>` +
+      `</table>` +
+      `<div style="border-top:1px solid #1E293B;padding-top:16px;line-height:1.6;color:#E2E8F0;white-space:pre-line">${safeMessage}</div>` +
       `</div>`,
   };
 }
 
-module.exports = { verificationEmail, resetPasswordEmail, contactInquiryEmail, escapeHtml };
+module.exports = {
+  verificationEmail,
+  resetPasswordEmail,
+  contactInquiryEmail,
+  escapeHtml,
+  sanitizeHeaderValue,
+};
