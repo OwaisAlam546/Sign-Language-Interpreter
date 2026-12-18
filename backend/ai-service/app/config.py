@@ -59,6 +59,23 @@ def _env_log_level(default: str = 'INFO') -> str:
     return level
 
 
+def _env_bool(name: str, default: bool = False) -> bool:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    return raw.strip().lower() in ('1', 'true', 'yes', 'on')
+
+
+def _is_placeholder_secret(secret: str | None) -> bool:
+    s = (secret or '').strip()
+    return (
+        not s
+        or (s.startswith('<') and s.endswith('>'))
+        or s.lower().startswith('change-me')
+        or s.upper().startswith('CHANGE_ME')
+    )
+
+
 @dataclass
 class Settings:
     host: str = field(default_factory=lambda: os.getenv('AI_HOST', '0.0.0.0'))
@@ -97,9 +114,23 @@ class Settings:
     internal_secret: str | None = field(
         default_factory=lambda: os.getenv('AI_INTERNAL_SECRET', '').strip() or None
     )
+    require_internal_auth: bool = field(
+        default_factory=lambda: _env_bool('AI_REQUIRE_INTERNAL_AUTH', False)
+    )
+    require_model: bool = field(
+        default_factory=lambda: _env_bool('AI_REQUIRE_MODEL', False)
+    )
     max_body_bytes: int = field(
         default_factory=lambda: _env_int('AI_MAX_BODY_BYTES', 2_500_000, 65_536, 10_000_000)
     )
+
+    def __post_init__(self) -> None:
+        if self.require_internal_auth:
+            if _is_placeholder_secret(self.internal_secret) or len(self.internal_secret or '') < 16:
+                raise ValueError(
+                    'Unsafe AI_INTERNAL_SECRET with AI_REQUIRE_INTERNAL_AUTH=true: '
+                    'must be a non-placeholder secret >= 16 characters'
+                )
 
     @classmethod
     def reload(cls) -> 'Settings':

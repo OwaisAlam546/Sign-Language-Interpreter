@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from fastapi.testclient import TestClient  # noqa: E402
 
+from app.config import settings  # noqa: E402
 from app.main import _SecurityGuardMiddleware, create_app  # noqa: E402
 from app.services.model_loader import ModelManager  # noqa: E402
 from app.services.sequence_buffer import FrameBuffer  # noqa: E402
@@ -103,6 +104,60 @@ def main() -> None:
         check('Internal token guard blocks unauthenticated /api/v1/* (401)', u.status_code == 401)
         check('Internal token guard allows matching X-Internal-Token', ok_auth.status_code == 200)
         check('Body size middleware rejects > max_body_bytes with 413', too_big.status_code == 413)
+
+    # Real create_app() tests: CORS preflight OPTIONS, 401 CORS headers, NaN/1e40 rejection, concurrent requests
+    prev_secret = settings.internal_secret
+    settings.internal_secret = 'real-app-secret-123456'
+    try:
+        real_app = create_app()
+        with TestClient(real_app) as rc:
+            opt = rc.options(
+                '/api/v1/predict',
+                headers={
+                    'Origin': 'https://example.com',
+                    'Access-Control-Request-Method': 'POST',
+                    'Access-Control-Request-Headers': 'Content-Type, X-Internal-Token',
+                },
+            )
+            check('create_app OPTIONS preflight succeeds even with AI_INTERNAL_SECRET',
+                  opt.status_code in (200, 204) and 'access-control-allow-origin' in opt.headers)
+
+            unauth_real = rc.post('/api/v1/predict', json={'capture': True}, headers={'Origin': 'https://example.com'})
+            check('create_app 401 includes CORS headers + nosniff',
+                  unauth_real.status_code == 401 and 'access-control-allow-origin' in unauth_real.headers
+                  and unauth_real.headers.get('x-content-type-options') == 'nosniff')
+
+            docs_res = rc.get('/api/docs')
+            check('create_app disables Swagger docs when internal auth active', docs_res.status_code == 404)
+
+            nan_res = rc.post(
+                '/api/v1/predict',
+                content='{"landmarks": [[NaN, 0, 0]]}',
+                headers={'Content-Type': 'application/json', 'X-Internal-Token': 'real-app-secret-123456'},
+            )
+            check('create_app rejects raw NaN landmark JSON cleanly with 422', nan_res.status_code == 422)
+
+            huge_res = rc.post(
+                '/api/v1/predict',
+                json={'landmarks': [[1e40, 0.0, 0.0]] * 21},
+                headers={'X-Internal-Token': 'real-app-secret-123456'},
+            )
+            check('create_app rejects float32-overflowing coordinates (1e40) with 422', huge_res.status_code == 422)
+
+            # Concurrency sanity check across worker threads
+            from concurrent.futures import ThreadPoolExecutor
+            def _hit(_i):
+                return rc.post(
+                    '/api/v1/predict',
+                    json={'capture': True},
+                    headers={'X-Internal-Token': 'real-app-secret-123456'},
+                ).status_code
+
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                statuses = list(pool.map(_hit, range(12)))
+            check('concurrent /api/v1/predict calls succeed cleanly', all(s == 200 for s in statuses))
+    finally:
+        settings.internal_secret = prev_secret
 
     print(f'\n{passed} passed, {failed} failed')
     sys.exit(1 if failed else 0)

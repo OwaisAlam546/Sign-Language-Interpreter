@@ -3,7 +3,7 @@
 //  Windows: uses the service .venv (created by `npm install`-side
 //  setup / deploy). Linux/CI: falls back to python3.
 //  Keeps `npm test` identical everywhere — smoke_test.py itself
-//  is the actual suite (24/24 TF, 20/20 rule).
+//  is the actual suite (25 checks).
 // ─────────────────────────────────────────────────────────────
 const { spawnSync } = require('child_process');
 const path = require('path');

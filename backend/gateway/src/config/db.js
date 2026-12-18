@@ -26,7 +26,8 @@ async function connectDB() {
 
   mongoose.set('strictQuery', true);
   await mongoose.connect(uri, { serverSelectionTimeoutMS: 10000 });
-  logger.info(`MongoDB connected: ${uri.split('?')[0]}`);
+  const safeUri = uri.replace(/\/\/([^/@]+)@/, '//[REDACTED]@').split('?')[0];
+  logger.info(`MongoDB connected: ${safeUri}`);
 }
 
 async function disconnectDB() {

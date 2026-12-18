@@ -18,7 +18,6 @@ import logging
 import threading
 from typing import Any, Optional
 
-from app.config import settings
 from app.utils import landmarks
 
 log = logging.getLogger('app')
@@ -99,12 +98,10 @@ class CameraManager:
         self._source: CameraSource = self._build(index)
 
     def _build(self, index: int) -> CameraSource:
-        try:
-            import cv2  # noqa: F401
-            return OpenCVCamera(index)
-        except ImportError:
-            log.info('opencv not installed — using simulated camera')
-            return SimulatedCamera()
+        # Browser MediaPipe is the active primary camera source; only use OpenCV
+        # on server if SERVER_CAMERA_ENABLED=true and frame extraction is enabled.
+        log.info('server camera source set to SimulatedCamera (client webcam is primary)')
+        return SimulatedCamera()
 
     def open(self) -> None:
         with self._lock:

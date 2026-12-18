@@ -3,9 +3,8 @@
 #  Two jobs:
 #   1. classify()   — the FALLBACK recognizer: reads the 21 MediaPipe
 #      hand landmarks and decides the gesture from finger-extension
-#      geometry. Deterministic, explainable, zero ML — it runs until a
-#      trained LSTM is dropped into models/ (model_loader then swaps in
-#      the real engine).
+#      geometry. Deterministic, explainable fallback when the primary
+#      28-class Keras model is unavailable.
 #   2. generate_hand() — synthetic landmark frames for the mock camera,
 #      the smoke test, and webcam-less demos.
 #  MediaPipe layout: 0 wrist · 1–4 thumb · 5–8 index · 9–12 middle ·

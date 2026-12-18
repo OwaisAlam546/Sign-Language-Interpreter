@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -135,6 +136,7 @@ class KerasEngine(BaseEngine):
         self._window_size: int = 1
         self._feature_dim: int = 63
         self._warmup_ms: Optional[float] = None
+        self._predict_lock = threading.Lock()
 
         if path.suffix.lower() not in _SUPPORTED_KERAS_EXTENSIONS:
             raise ApiError(500, 'UNSUPPORTED_MODEL_FORMAT',
@@ -142,10 +144,7 @@ class KerasEngine(BaseEngine):
 
         try:
             from keras.models import load_model
-            try:
-                self._model = load_model(path, safe_mode=True)
-            except TypeError:
-                self._model = load_model(path)
+            self._model = load_model(path, safe_mode=True)
         except ImportError as exc:
             raise ApiError(503, 'MODEL_RUNTIME_MISSING',
                            'tensorflow not installed — pip install tensorflow') from exc
@@ -175,9 +174,9 @@ class KerasEngine(BaseEngine):
             self._input_mode = 'frame'
             self._window_size = 1
             self._feature_dim = int(in_shape[1]) if in_shape[1] is not None else 63
-            if self._feature_dim not in (21, 63, 90):
+            if self._feature_dim not in (63, 90):
                 raise ApiError(500, 'INVALID_INPUT_DIMENSION',
-                               f'Frame model expects 21, 63, or 90 features, got {self._feature_dim}')
+                               f'Frame model expects 63 or 90 features, got {self._feature_dim}')
         else:
             raise ApiError(500, 'INVALID_MODEL_RANK',
                            f'Unsupported input tensor rank {len(in_shape)} for model {self._path.name}')
@@ -207,7 +206,8 @@ class KerasEngine(BaseEngine):
         batch_shape = (1,) + tuple(int(d) if d is not None else 1 for d in shape[1:])
         dummy = np.zeros(batch_shape, dtype=np.float32)
         start = time.perf_counter()
-        self._model.predict(dummy, verbose=0)
+        with self._predict_lock:
+            self._model.predict(dummy, verbose=0)
         self._warmup_ms = round((time.perf_counter() - start) * 1000, 1)
 
     # ── inference ─────────────────────────────────────────────
@@ -227,7 +227,9 @@ class KerasEngine(BaseEngine):
                 frame = frame.flatten()
             frame = frame[np.newaxis, ...]
 
-        pred = self._model.predict(frame, verbose=0)[0]
+        np.nan_to_num(frame, copy=False, nan=0.0, posinf=0.0, neginf=0.0)
+        with self._predict_lock:
+            pred = np.nan_to_num(self._model.predict(frame, verbose=0)[0], nan=0.0, posinf=0.0, neginf=0.0)
         idx = int(pred.argmax())
         label = self._labels[idx]
         return {
@@ -254,7 +256,8 @@ class KerasEngine(BaseEngine):
                 dtype=np.float32,
             )
         np.nan_to_num(batch, copy=False, nan=0.0, posinf=0.0, neginf=0.0)
-        preds = self._model.predict(batch, verbose=0)
+        with self._predict_lock:
+            preds = self._model.predict(batch, verbose=0)
         results: list[dict[str, Any]] = []
         for pred in preds:
             idx = int(pred.argmax())
@@ -299,7 +302,8 @@ class KerasEngine(BaseEngine):
                                f'Expected feature dimension {self._feature_dim}, got shape {batch.shape}')
 
             np.nan_to_num(batch, copy=False, nan=0.0, posinf=0.0, neginf=0.0)
-            preds = self._model.predict(batch, verbose=0)
+            with self._predict_lock:
+                preds = self._model.predict(batch, verbose=0)
             mean_probs = np.mean(preds, axis=0)
             idx = int(mean_probs.argmax())
             return {
@@ -344,7 +348,8 @@ class KerasEngine(BaseEngine):
             raise ApiError(400, 'INVALID_FEATURE_DIM', f'Expected feature dimension {self._feature_dim}, got {batch.shape[2]}')
 
         np.nan_to_num(batch, copy=False, nan=0.0, posinf=0.0, neginf=0.0)
-        probs = self._model.predict(batch, verbose=0)[0]
+        with self._predict_lock:
+            probs = self._model.predict(batch, verbose=0)[0]
         idx = int(probs.argmax())
         return {
             'gesture': self._labels[idx],
@@ -474,8 +479,8 @@ class ModelManager:
         target = self._resolve_target_model()
         if target is None:
             self.engine = RuleEngine(
-                fallback_reason=f'No valid model found in {self.model_dir}'
-                + (f' (requested: {self.configured_model_name})' if self.configured_model_name else '')
+                fallback_reason='No valid model found in configured model directory'
+                + (f' (requested: {Path(self.configured_model_name).name})' if self.configured_model_name else '')
             )
             return
 
@@ -486,11 +491,11 @@ class ModelManager:
             log.info('Successfully loaded Keras model: %s (%d classes)', path.name, len(labels))
         except ApiError as exc:
             log.warning('Model %s failed validation: %s — falling back to rule engine', path.name, exc.message)
-            self.engine = RuleEngine(fallback_reason=f'{path.name}: {exc.message}')
+            self.engine = RuleEngine(fallback_reason=f'{path.name}: {exc.code}')
             self.loaded_at = None
         except Exception as exc:
             log.warning('Model %s failed to load: %s — falling back to rule engine', path.name, exc)
-            self.engine = RuleEngine(fallback_reason=f'{path.name}: {exc}')
+            self.engine = RuleEngine(fallback_reason=f'{path.name}: MODEL_LOAD_FAILED')
             self.loaded_at = None
 
     # ── public facade ─────────────────────────────────────────
@@ -515,8 +520,12 @@ class ModelManager:
     def status(self) -> dict[str, Any]:
         s = self.engine.status()
         s['loadedAt'] = self.loaded_at
+        active_labels = s.get('labels') or []
+        controls = [lbl for lbl in active_labels if lbl in ('DEL', 'SPACE')]
+        letters = [lbl for lbl in active_labels if len(lbl) == 1]
         s['vocabulary'] = {
-            'letters': len(self.vocabulary.letters),
+            'letters': len(letters) if letters else len(self.vocabulary.letters),
+            'controls': controls,
             'words': self.vocabulary.words,
         }
         return s

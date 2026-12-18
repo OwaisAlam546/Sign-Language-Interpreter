@@ -130,7 +130,8 @@ class HandPipeline:
 
     @property
     def tracker(self) -> str:
-        return 'mediapipe' if self._mp_hands is not None else 'rule'
+        with self._lock:
+            return 'mediapipe' if self._mp_hands is not None else 'rule'
 
     # ── classification + shape helpers ────────────────────────
     def _predict(self, hand: list[list[float]], is_left_hand: bool = False) -> dict:
@@ -201,7 +202,7 @@ class HandPipeline:
 
         if image:
             detected = self._detect_image(image)
-            engine = detected[0]['engine'] if detected else ('mediapipe' if self._mp_hands else self._model.engine.id)
+            engine = detected[0]['engine'] if detected else self.tracker
         elif hands is not None and len(hands) > 0:
             detected = []
             for hand in hands:

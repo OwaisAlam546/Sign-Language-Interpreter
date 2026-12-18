@@ -111,9 +111,9 @@ class TTSManager:
         try:
             gTTS(text=text, lang=lang).write_to_fp(buffer)
         except ValueError as exc:
-            raise ApiError(400, 'INVALID_TTS_LANGUAGE', f'unsupported TTS language {lang!r}: {exc}') from exc
+            raise ApiError(400, 'INVALID_TTS_LANGUAGE', f'unsupported TTS language {lang!r}') from exc
         except Exception as exc:
-            raise ApiError(502, 'TTS_GENERATION_FAILED', f'gTTS failed: {exc}') from exc
+            raise ApiError(502, 'TTS_GENERATION_FAILED', 'text-to-speech generation failed') from exc
         return {
             'audioBase64': base64.b64encode(buffer.getvalue()).decode('ascii'),
             'format': 'mp3',

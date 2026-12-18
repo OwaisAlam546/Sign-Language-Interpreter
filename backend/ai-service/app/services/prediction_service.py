@@ -101,13 +101,11 @@ class PredictionService:
                            'send at least 2 frames for a sequence prediction')
         hands = [_validate_hand(f) for f in frames]
 
+        if session_id is not None and not session_id.strip():
+            raise ApiError(400, 'INVALID_SESSION_ID', 'sessionId cannot be blank')
+
         start = time.perf_counter()
-        if session_id:
-            session = self.session_manager.get_or_create(session_id)
-            pipe = session.pipeline
-        else:
-            # Ephemeral pipeline for stateless one-shot sequence requests
-            pipe = self.session_manager.create_ephemeral().pipeline
+        pipe = self.session_manager.create_ephemeral().pipeline
 
         if self._model.is_frame_model:
             votes = self._model.classify_batch(hands)
@@ -173,5 +171,7 @@ class PredictionService:
         return res
 
     def reset_session(self, session_id: Optional[str] = None) -> bool:
+        if session_id is not None and not session_id.strip():
+            raise ApiError(400, 'INVALID_SESSION_ID', 'sessionId cannot be blank')
         sid = (session_id or 'default').strip() or 'default'
         return self.session_manager.reset(sid)

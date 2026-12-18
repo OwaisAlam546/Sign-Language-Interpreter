@@ -14,12 +14,18 @@ from typing import Any, Literal, Optional
 from pydantic import BaseModel, Field, field_validator
 
 
+MAX_LANDMARK_ABS = 1_000_000.0
+
+
 def _ensure_finite_point(pt: Any) -> None:
     if not isinstance(pt, (list, tuple)) or len(pt) != 3:
         raise ValueError('each point must be [x, y, z]')
     for v in pt:
-        if isinstance(v, bool) or not isinstance(v, Real) or not math.isfinite(float(v)):
+        if isinstance(v, bool) or not isinstance(v, Real):
             raise ValueError('landmark coordinates must be finite numbers')
+        fv = float(v)
+        if not math.isfinite(fv) or abs(fv) > MAX_LANDMARK_ABS:
+            raise ValueError('landmark coordinates must be finite bounded numbers')
 
 
 def _contains_bool(obj: Any) -> bool:
@@ -52,8 +58,12 @@ class PredictRequest(BaseModel):
     def _landmarks_finite(cls, value: Optional[list[list[float]]]) -> Optional[list[list[float]]]:
         if value is not None:
             for pt in value:
-                if any(not math.isfinite(float(v)) for v in pt):
-                    raise ValueError('landmark coordinates must be finite numbers')
+                if len(pt) > 3:
+                    raise ValueError('each point cannot contain more than 3 coordinates')
+                for v in pt:
+                    fv = float(v)
+                    if not math.isfinite(fv) or abs(fv) > MAX_LANDMARK_ABS:
+                        raise ValueError('landmark coordinates must be finite bounded numbers')
         return value
 
 

@@ -358,19 +358,21 @@ class SequenceSessionManager:
         return self._create_session_instance(sid)
 
     def reset(self, session_id: str) -> bool:
+        sid = (session_id or 'default').strip() or 'default'
         with self._lock:
-            session = self._sessions.get(session_id)
+            session = self._sessions.get(sid)
             if session:
                 session.reset()
                 return True
             return False
 
     def remove(self, session_id: str) -> bool:
-        if session_id == 'default':
+        sid = (session_id or 'default').strip() or 'default'
+        if sid == 'default':
             self.reset('default')
             return True
         with self._lock:
-            return self._sessions.pop(session_id, None) is not None
+            return self._sessions.pop(sid, None) is not None
 
     def active_sessions(self) -> list[str]:
         with self._lock:

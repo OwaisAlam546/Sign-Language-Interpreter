@@ -21,7 +21,7 @@ module.exports = {
       exec_mode: Number(process.env.GATEWAY_INSTANCES || 1) > 1 ? 'cluster' : 'fork',
       env: {
         NODE_ENV: 'production',
-        PORT: process.env.PORT || 5000,
+        ...(process.env.PORT ? { PORT: Number(process.env.PORT) } : {}),
       },
       max_memory_restart: '512M',
       merge_logs: true,

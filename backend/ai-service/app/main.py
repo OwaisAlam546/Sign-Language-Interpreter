@@ -42,6 +42,8 @@ async def lifespan(app: FastAPI):
         model_name=settings.model_name,
         model_path=settings.model_path,
     )
+    if settings.require_model and not model.engine.loaded:
+        raise RuntimeError('AI_REQUIRE_MODEL=true but active Keras model failed to load')
     camera = CameraManager(settings.camera_index)
     camera.open()
     app.state.model = model
@@ -70,6 +72,7 @@ class _SecurityGuardMiddleware:
         self.app = app
         self.max_body_bytes = max_body_bytes
         self.internal_secret = internal_secret
+        self.internal_secret_bytes = internal_secret.encode('utf-8') if internal_secret else None
 
     async def __call__(self, scope, receive, send) -> None:
         if scope.get('type') != 'http':
@@ -77,16 +80,28 @@ class _SecurityGuardMiddleware:
             return
 
         path = scope.get('path', '')
+        method = str(scope.get('method', '')).upper()
         headers = {k.lower(): v for k, v in scope.get('headers', [])}
 
-        if self.internal_secret and path.startswith('/api/v1'):
-            token = headers.get(b'x-internal-token', b'').decode('utf-8', errors='ignore')
-            if not hmac.compare_digest(token, self.internal_secret):
+        async def send_with_headers(message):
+            if message.get('type') == 'http.response.start':
+                hdrs = list(message.get('headers', []))
+                names = {k.lower() for k, _ in hdrs}
+                if b'x-content-type-options' not in names:
+                    hdrs.append((b'x-content-type-options', b'nosniff'))
+                if b'cache-control' not in names:
+                    hdrs.append((b'cache-control', b'no-store'))
+                message = {**message, 'headers': hdrs}
+            await send(message)
+
+        if self.internal_secret_bytes and path.startswith('/api/v1') and method != 'OPTIONS':
+            token = headers.get(b'x-internal-token', b'')
+            if not hmac.compare_digest(token, self.internal_secret_bytes):
                 resp = JSONResponse(
                     status_code=401,
                     content={'success': False, 'error': {'code': 'UNAUTHORIZED', 'message': 'invalid internal token'}},
                 )
-                await resp(scope, receive, send)
+                await resp(scope, receive, send_with_headers)
                 return
 
         cl_raw = headers.get(b'content-length')
@@ -97,7 +112,7 @@ class _SecurityGuardMiddleware:
                         status_code=413,
                         content={'success': False, 'error': {'code': 'PAYLOAD_TOO_LARGE', 'message': 'request body too large'}},
                     )
-                    await resp(scope, receive, send)
+                    await resp(scope, receive, send_with_headers)
                     return
             except ValueError:
                 pass
@@ -114,13 +129,13 @@ class _SecurityGuardMiddleware:
             return message
 
         try:
-            await self.app(scope, bounded_receive, send)
+            await self.app(scope, bounded_receive, send_with_headers)
         except _BodyTooLarge:
             resp = JSONResponse(
                 status_code=413,
                 content={'success': False, 'error': {'code': 'PAYLOAD_TOO_LARGE', 'message': 'request body too large'}},
             )
-            await resp(scope, receive, send)
+            await resp(scope, receive, send_with_headers)
 
 
 class _BodyTooLarge(Exception):
@@ -129,21 +144,25 @@ class _BodyTooLarge(Exception):
 
 def create_app() -> FastAPI:
     setup_logging(settings.log_level)
+    hide_docs = bool(settings.internal_secret or settings.require_internal_auth)
     app = FastAPI(
         title=settings.service_name,
         version=settings.version,
         lifespan=lifespan,
-        docs_url='/api/docs',          # Swagger stays out of the way
+        docs_url=None if hide_docs else '/api/docs',          # Disable public docs when internal auth is active
+        openapi_url=None if hide_docs else '/openapi.json',
         redoc_url=None,
     )
 
-    # CORS — dev default '*' (the gateway fronts the browser in prod)
-    app.add_middleware(CORSMiddleware,
-                       allow_origins=settings.cors_origins,
-                       allow_methods=['*'], allow_headers=['*'])
+    # Registration order (LIFO execution): SecurityGuard inner -> CORS middle -> RequestLog outer
+    # so CORS preflight OPTIONS and 401/413 responses retain proper CORS headers.
     app.add_middleware(_SecurityGuardMiddleware,
                        max_body_bytes=settings.max_body_bytes,
                        internal_secret=settings.internal_secret)
+    app.add_middleware(CORSMiddleware,
+                       allow_origins=settings.cors_origins,
+                       allow_methods=['GET', 'POST', 'OPTIONS'],
+                       allow_headers=['Content-Type', 'X-Internal-Token'])
     app.add_middleware(RequestLogMiddleware)
 
     # ── error → envelope (mirrors the gateway's ApiError contract) ──
@@ -156,11 +175,15 @@ def create_app() -> FastAPI:
     @app.exception_handler(RequestValidationError)
     async def on_validation_error(_req: Request, exc: RequestValidationError) -> JSONResponse:
         from fastapi.encoders import jsonable_encoder
+        sanitized = []
+        for err in exc.errors():
+            clean = {k: v for k, v in err.items() if k != 'input'}
+            sanitized.append(clean)
         return JSONResponse(status_code=422,
                             content={'success': False,
                                      'error': {'code': 'VALIDATION_ERROR',
                                                'message': 'request body failed validation',
-                                               'details': jsonable_encoder(exc.errors())}})
+                                               'details': jsonable_encoder(sanitized)}})
 
     @app.exception_handler(StarletteHTTPException)
     async def on_http_error(_req: Request, exc: StarletteHTTPException) -> JSONResponse:

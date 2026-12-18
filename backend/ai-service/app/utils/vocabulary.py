@@ -40,4 +40,6 @@ class Vocabulary:
     def type_of(label: str) -> str:
         if label.startswith('UNKNOWN'):
             return 'unknown'
+        if label in ('DEL', 'SPACE'):
+            return 'control'
         return 'word' if len(label) > 1 else 'letter'

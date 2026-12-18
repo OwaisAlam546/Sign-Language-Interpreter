@@ -19,7 +19,7 @@ router = APIRouter()
 async def predict_sequence(body: PredictSequenceRequest, request: Request) -> dict:
     service = request.app.state.prediction
     if body.reset:
-        service.reset_session(body.sessionId)
+        await run_in_threadpool(service.reset_session, body.sessionId)
         if not body.frames or len(body.frames) == 0:
             return ok({'reset': True, 'sessionId': body.sessionId})
     result = await run_in_threadpool(
