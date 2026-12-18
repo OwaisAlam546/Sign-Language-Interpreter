@@ -5,6 +5,7 @@ import SectionHeading from '../components/SectionHeading.jsx';
 import AccordionGallery from '../components/AccordionGallery/AccordionGallery.jsx';
 import { FUTURE } from '../lib/data.js';
 import { useRouter } from '../context/RouterContext.jsx';
+import { Particles } from '../components/Background.jsx';
 
 // Team members list with Mohammed Owais Alam placed squarely in the MIDDLE (Index 1) as the Project Leader
 const TEAM_MEMBERS = [
@@ -101,6 +102,7 @@ export default function Team() {
 
   return (
     <section id="team" className="relative z-10 px-4 sm:px-6 lg:px-8 py-8 sm:py-10 md:py-12 overflow-hidden">
+      <Particles className="pointer-events-none absolute inset-0 z-0 opacity-35 dark:opacity-25" count={34} />
       <div className="relative z-10 mx-auto max-w-5xl">
         <SectionHeading
           eyebrow="Core Contributors"

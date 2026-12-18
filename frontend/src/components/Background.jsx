@@ -76,9 +76,16 @@ export function Particles({ className = '', count = 52, isDark: propIsDark }) {
     }
 
     const COUNT = count;
-    const pts = Array.from({ length: COUNT }, (_, i) => ({
-      x: Math.random() * (w || 1),
-      y: Math.random() * (h || 1),
+    const cols = 8;
+    const rows = Math.ceil(COUNT / cols);
+    const cellW = (w || 1) / cols;
+    const cellH = (h || 1) / rows;
+    const pts = Array.from({ length: COUNT }, (_, i) => {
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      return {
+        x: (col + 0.1 + Math.random() * 0.8) * cellW,
+        y: (row + 0.1 + Math.random() * 0.8) * cellH,
       vx: (Math.random() - 0.5) * 0.32,
       vy: (Math.random() - 0.5) * 0.32,
       baseR: Math.random() * 1.5 + 1.2,
@@ -89,7 +96,33 @@ export function Particles({ className = '', count = 52, isDark: propIsDark }) {
       pullY: 0,
       rx: 0,
       ry: 0,
-    }));
+      };
+    });
+
+    const corners = [
+      [0.01, 0.16, 0.01, 0.18, 6],
+      [0.84, 0.99, 0.01, 0.18, 6],
+      [0.01, 0.16, 0.82, 0.99, 6],
+      [0.84, 0.99, 0.82, 0.99, 6],
+    ];
+    corners.forEach(([xMin, xMax, yMin, yMax, n], cIdx) => {
+      for (let k = 0; k < n; k++) {
+        pts.push({
+          x: (xMin + Math.random() * (xMax - xMin)) * (w || 1),
+          y: (yMin + Math.random() * (yMax - yMin)) * (h || 1),
+          vx: 0,
+          vy: 0,
+          baseR: Math.random() * 1.6 + 2.0,
+          pulsePhase: 0,
+          pulseSpeed: 0,
+          isCyan: (cIdx + k) % 3 !== 0,
+          pullX: 0,
+          pullY: 0,
+          rx: 0,
+          ry: 0,
+        });
+      }
+    });
 
     const draw = () => {
       ctx.clearRect(0, 0, w, h);
@@ -156,29 +189,37 @@ export function Particles({ className = '', count = 52, isDark: propIsDark }) {
         const nodeR = p.baseR + pulse * 0.45;
         const prox = Math.max(0, 1 - distToCursor / 190);
 
+        const isUniversal = count >= 50;
+        if (currentDark && isUniversal) {
+          ctx.beginPath();
+          ctx.arc(p.rx, p.ry, nodeR * 2.2, 0, Math.PI * 2);
+          ctx.fillStyle = p.isCyan ? 'rgba(0, 229, 255, 0.35)' : 'rgba(45, 156, 255, 0.35)';
+          ctx.fill();
+        }
+
         ctx.beginPath();
         ctx.arc(p.rx, p.ry, nodeR + prox * 0.7, 0, Math.PI * 2);
 
         if (currentDark) {
           // Dark Mode: Continuous glowing Ice Cyan and Electric Blue nodes with high contrast against #05080D
           if (p.isCyan) {
-            ctx.fillStyle = `rgba(0, 217, 255, ${0.94 + pulse * 0.06})`;
-            ctx.shadowColor = 'rgba(0, 217, 255, 0.95)';
+            ctx.fillStyle = 'rgba(0, 229, 255, 1)';
+            ctx.shadowColor = 'rgba(0, 229, 255, 1)';
           } else {
-            ctx.fillStyle = `rgba(22, 139, 255, ${0.94 + pulse * 0.06})`;
-            ctx.shadowColor = 'rgba(22, 139, 255, 0.90)';
+            ctx.fillStyle = 'rgba(45, 156, 255, 1)';
+            ctx.shadowColor = 'rgba(45, 156, 255, 1)';
           }
-          ctx.shadowBlur = 10 + pulse * 5 + prox * 8;
+          ctx.shadowBlur = isUniversal ? 32 : 10;
         } else {
           // Light Mode: Option B - Deep cyan/teal (#087F9B) & Electric Blue (#168BFF)
           if (p.isCyan) {
-            ctx.fillStyle = `rgba(8, 127, 155, ${0.88 + pulse * 0.12})`;
-            ctx.shadowColor = 'rgba(8, 127, 155, 0.35)';
+            ctx.fillStyle = 'rgba(8, 127, 155, 1)';
+            ctx.shadowColor = 'rgba(8, 127, 155, 0.70)';
           } else {
-            ctx.fillStyle = `rgba(22, 139, 255, ${0.88 + pulse * 0.12})`;
-            ctx.shadowColor = 'rgba(22, 139, 255, 0.30)';
+            ctx.fillStyle = 'rgba(22, 139, 255, 1)';
+            ctx.shadowColor = 'rgba(22, 139, 255, 0.65)';
           }
-          ctx.shadowBlur = 4 + prox * 4;
+          ctx.shadowBlur = 12;
         }
 
         ctx.fill();
@@ -186,8 +227,8 @@ export function Particles({ className = '', count = 52, isDark: propIsDark }) {
         // Luminous cool-white inner core for bright node radiance on #05080D
         if (currentDark) {
           ctx.beginPath();
-          ctx.arc(p.rx, p.ry, Math.max(0.70, nodeR * 0.44), 0, Math.PI * 2);
-          ctx.fillStyle = 'rgba(234, 246, 250, 0.96)';
+          ctx.arc(p.rx, p.ry, Math.max(1.0, nodeR * 0.60), 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(255, 255, 255, 1)';
           ctx.fill();
         }
 
@@ -228,7 +269,7 @@ export function Particles({ className = '', count = 52, isDark: propIsDark }) {
           const dy = pi.ry - pj.ry;
           const d = Math.hypot(dx, dy);
 
-          if (d < 135) {
+          if (d < 145) {
             let lineProx = 0;
             if (!isTouch && hasMouse) {
               const mx = (pi.rx + pj.rx) / 2;
@@ -237,60 +278,62 @@ export function Particles({ className = '', count = 52, isDark: propIsDark }) {
               lineProx = Math.max(0, 1 - dCursor / 180);
             }
 
-            const distRatio = 1 - d / 135;
+            const distRatio = 1 - d / 145;
 
             if (currentDark) {
-              const baseAlpha = distRatio * (0.24 + lineProx * 0.36);
+              const baseAlpha = distRatio * (0.36 + lineProx * 0.35);
 
               // 1. Subtle soft cyan outer glow pass
               ctx.beginPath();
               ctx.moveTo(pi.rx, pi.ry);
               ctx.lineTo(pj.rx, pj.ry);
-              ctx.strokeStyle = `rgba(0, 217, 255, ${baseAlpha * 0.26})`;
-              ctx.lineWidth = 2.4 + lineProx * 1.6;
+              ctx.strokeStyle = `rgba(0, 229, 255, ${baseAlpha * 0.30})`;
+              ctx.lineWidth = 2.6 + lineProx * 1.6;
               ctx.stroke();
 
               // 2. Crisp, clearly visible luminous cyan core pass
               ctx.beginPath();
               ctx.moveTo(pi.rx, pi.ry);
               ctx.lineTo(pj.rx, pj.ry);
-              ctx.strokeStyle = `rgba(0, 217, 255, ${baseAlpha})`;
-              ctx.lineWidth = 0.85 + lineProx * 0.55;
+              ctx.strokeStyle = `rgba(0, 229, 255, ${baseAlpha})`;
+              ctx.lineWidth = 0.95 + lineProx * 0.55;
               ctx.stroke();
             } else {
-              const alpha = distRatio * (0.16 + lineProx * 0.22);
+              const alpha = distRatio * (0.22 + lineProx * 0.22);
               ctx.beginPath();
               ctx.moveTo(pi.rx, pi.ry);
               ctx.lineTo(pj.rx, pj.ry);
               ctx.strokeStyle = `rgba(8, 127, 155, ${alpha})`;
-              ctx.lineWidth = 0.75 + lineProx * 0.40;
+              ctx.lineWidth = 0.95 + lineProx * 0.40;
               ctx.stroke();
             }
           }
         }
       }
 
-      if (!reduce) {
+      if (!reduce && false) {
         raf = requestAnimationFrame(() => {
           if (!document.hidden) draw();
         });
       }
     };
 
-    const onVisibilityChange = () => {
-      if (!document.hidden && !reduce) {
-        cancelAnimationFrame(raf);
-        raf = requestAnimationFrame(draw);
-      }
+    const onResizeStatic = () => {
+      resize();
+      draw();
     };
-    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('resize', onResizeStatic);
+
+    const observer = new MutationObserver(draw);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
 
     draw();
 
     return () => {
       cancelAnimationFrame(raf);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('resize', onResizeStatic);
       window.removeEventListener('resize', resize);
+      observer.disconnect();
       if (!isTouch) {
         window.removeEventListener('mousemove', onMouseMove);
         document.removeEventListener('mouseleave', onMouseLeave);
