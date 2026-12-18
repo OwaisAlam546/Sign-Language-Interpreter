@@ -40,22 +40,22 @@ export default function Footer() {
   };
 
   return (
-    <footer className="relative z-10 mt-6 sm:mt-8 overflow-hidden border-t border-white/10">
-      <Marquee words={['SignSpeak AI', 'Sign. Connect. Communicate.']} variant="solid" speed={26} className="opacity-70 text-xs py-1.5" />
+    <footer className="relative z-10 mt-3 sm:mt-4 overflow-hidden border-t border-white/10">
+      <Marquee words={['SignSpeak AI', 'Sign. Connect. Communicate.']} variant="solid" speed={26} className="opacity-70 text-xs py-1" />
 
-      <div className="relative px-4 sm:px-6 md:px-8 pt-7 sm:pt-9 pb-5 sm:pb-6">
+      <div className="relative px-4 sm:px-6 md:px-8 pt-4 sm:pt-5 pb-3 sm:pb-4">
         {/* Soft cyan/blue ambient glow behind the watermark */}
         <div className="footer-ambient-glow" aria-hidden="true" />
 
         {/* Background Typography Watermark sitting flush just above copyright bar */}
         <div
-          className="footer-watermark-wrap pointer-events-none absolute inset-x-0 bottom-[22px] sm:bottom-[26px] z-0 select-none overflow-visible flex items-center justify-center px-4 sm:px-8"
+          className="footer-watermark-wrap pointer-events-none absolute inset-x-0 bottom-[16px] sm:bottom-[18px] z-0 select-none overflow-visible flex items-center justify-center px-4 sm:px-8"
           aria-hidden="true"
         >
           <span
-            className="footer-watermark inline-block font-display font-black tracking-tight uppercase whitespace-nowrap text-center text-[clamp(1.85rem,5.8vw,4.8rem)] leading-none select-none origin-bottom"
+            className="footer-watermark inline-block font-display font-black tracking-tight uppercase whitespace-nowrap text-center text-[clamp(1.5rem,4.5vw,3.5rem)] leading-none select-none origin-bottom"
             style={{
-              transform: 'scale(1.5, 1.36)',
+              transform: 'scale(1.5, 1.3)',
               transformOrigin: 'center bottom',
             }}
           >
@@ -64,7 +64,7 @@ export default function Footer() {
         </div>
 
         <div className="relative z-10 mx-auto max-w-7xl">
-          <div className="footer-columns grid gap-6 sm:gap-8 md:grid-cols-[1.3fr_0.85fr_1fr]">
+          <div className="footer-columns grid gap-4 sm:gap-6 md:grid-cols-[1.3fr_0.95fr_1fr]">
             {/* brand */}
             <div>
               <button
@@ -88,7 +88,7 @@ export default function Footer() {
             {/* quick links */}
             <nav aria-label="Footer navigation">
               <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-cyan-300/80 font-semibold">Explore</div>
-              <ul className="mt-2.5 space-y-1.5">
+              <ul className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1">
                 {QUICK.map(([label, id]) => (
                   <li key={id}>
                     <a
