@@ -41,7 +41,7 @@ export default function Footer() {
 
   return (
     <footer className="relative z-10 mt-3 sm:mt-4 overflow-hidden border-t border-white/10">
-      <Marquee words={['SignSpeak AI', 'Sign. Connect. Communicate.']} variant="solid" speed={26} className="opacity-70 text-xs py-1" />
+      <Marquee words={['SignSpeak AI', 'Sign. Connect. Communicate.']} variant="solid" speed={26} compact className="opacity-75" />
 
       <div className="relative px-4 sm:px-6 md:px-8 pt-4 sm:pt-5 pb-3 sm:pb-4">
         {/* Soft cyan/blue ambient glow behind the watermark */}
