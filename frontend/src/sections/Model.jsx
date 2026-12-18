@@ -34,17 +34,18 @@ function Gauge({ value }) {
     );
   }, [value, C]);
 
-  if (value === null) {
-    return (
-      <div className="relative flex flex-col items-center justify-center text-center">
-        {/* Polished neutral telemetry calibration dial */}
-        <div className="relative grid place-items-center">
-          <svg
-            viewBox="0 0 160 160"
-            className="w-36 sm:w-40 md:w-44"
-            role="img"
-            aria-label="Overall accuracy awaiting evaluation"
-          >
+  const isEvaluated = value !== null && value !== undefined;
+
+  return (
+    <div className="relative flex flex-col items-center justify-center text-center">
+      {/* Animated telemetry calibration dial */}
+      <div className="relative grid place-items-center">
+        <svg
+          viewBox="0 0 160 160"
+          className="w-48 sm:w-52 md:w-56"
+          role="img"
+          aria-label={isEvaluated ? `Overall accuracy ${value} percent` : 'Overall accuracy awaiting evaluation'}
+        >
             <defs>
               <linearGradient id="neutral-dial-grad" x1="0%" y1="0%" x2="100%" y2="100%">
                 <stop offset="0%" stopColor="#00D9FF" />
@@ -60,7 +61,7 @@ function Gauge({ value }) {
               r={R}
               fill="none"
               stroke="currentColor"
-              className="text-white/10"
+              className="text-cyan-300/25"
               strokeWidth="3.5"
               strokeDasharray="4 5"
             />
@@ -72,8 +73,8 @@ function Gauge({ value }) {
               r={R - 13}
               fill="none"
               stroke="currentColor"
-              className="text-cyan-400/20"
-              strokeWidth="1.2"
+              className="text-cyan-300/40"
+              strokeWidth="1.4"
             />
 
             {/* Rotating radar scanner arc */}
@@ -83,11 +84,11 @@ function Gauge({ value }) {
               r={R}
               fill="none"
               stroke="url(#neutral-dial-grad)"
-              strokeWidth="3.5"
+              strokeWidth="4"
               strokeLinecap="round"
               strokeDasharray="40 130"
               className="animate-spin-slow origin-center"
-              style={{ filter: 'drop-shadow(0 0 8px rgba(0, 217, 255, 0.45))' }}
+              style={{ filter: 'drop-shadow(0 0 12px rgba(0, 217, 255, 0.75))' }}
             />
 
             {/* Precision crosshairs */}
@@ -98,62 +99,44 @@ function Gauge({ value }) {
           </svg>
 
           {/* Central content overlay */}
-          <div className="absolute inset-0 flex flex-col items-center justify-center p-3">
+          <div className="absolute inset-0 flex flex-col items-center justify-center px-6 py-4">
             <span className="inline-flex items-center gap-1 rounded-full border border-cyan-400/35 bg-cyan-400/10 px-2.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider text-cyan-300 shadow-[0_0_10px_rgba(0,217,255,0.2)]">
               <span className="relative flex h-1.5 w-1.5">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75" />
                 <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-cyan-400" />
               </span>
-              Awaiting Evaluation
+              {isEvaluated ? 'Verified' : 'Awaiting Evaluation'}
             </span>
 
-            <div className="mt-1.5 font-display text-lg sm:text-xl font-bold tracking-tight text-white">
-              Overall Accuracy
-            </div>
-
-            <div className="mt-0.5 font-mono text-[9px] uppercase tracking-[0.2em] text-slate-400">
-              Benchmark Standby
-            </div>
+            {isEvaluated ? (
+              <>
+                <div className="mt-1.5 font-display text-2xl font-bold tracking-tight leading-none">
+                  <span className="text-white"><Counter to={value} decimals={1} suffix="%" /></span>
+                </div>
+                <div className="mt-1 font-mono text-[8px] font-semibold uppercase tracking-[0.16em] text-cyan-300/90">
+                  Overall Accuracy
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="mt-1.5 font-display text-lg sm:text-xl font-bold tracking-tight text-white">
+                  Overall Accuracy
+                </div>
+                <div className="mt-0.5 font-mono text-[9px] uppercase tracking-[0.2em] text-slate-400">
+                  Benchmark Standby
+                </div>
+              </>
+            )}
           </div>
         </div>
 
         {/* Telemetry bottom badge */}
-        <div className="mt-3 flex items-center justify-center gap-1.5 rounded-full border border-white/8 bg-white/[0.03] px-3 py-0.5 font-mono text-[9px] uppercase tracking-wider text-slate-400">
+        <div className="mt-3 flex items-center justify-center gap-1.5 rounded-full border border-cyan-400/20 bg-cyan-400/[0.06] px-3 py-0.5 font-mono text-[9px] uppercase tracking-wider text-cyan-200">
           <span className="h-1.5 w-1.5 rounded-full bg-cyan-400/80 animate-pulse" />
-          <span>Validation Protocol Active</span>
+          <span>{isEvaluated ? '28-Class Benchmark Verified' : 'Validation Protocol Active'}</span>
         </div>
       </div>
     );
-  }
-
-  return (
-    <div className="relative grid place-items-center">
-      <svg viewBox="0 0 160 160" className="w-44 sm:w-48 md:w-52" role="img" aria-label={`Overall accuracy ${value} percent`}>
-        <defs>
-          <linearGradient id="gauge-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#00D9FF" />
-            <stop offset="55%" stopColor="#83E8F5" />
-            <stop offset="100%" stopColor="#168BFF" />
-          </linearGradient>
-        </defs>
-        <circle cx="80" cy="80" r={R} fill="none" stroke="currentColor" className="text-white/10" strokeWidth="9" />
-        <circle
-          ref={circleRef}
-          cx="80" cy="80" r={R} fill="none"
-          stroke="url(#gauge-grad)" strokeWidth="9" strokeLinecap="round"
-          strokeDasharray={C} strokeDashoffset={C}
-          transform="rotate(-90 80 80)"
-          style={{ filter: 'drop-shadow(0 0 10px rgba(34,211,238,0.55))' }}
-        />
-      </svg>
-      <div className="absolute px-4 text-center">
-        <div className="font-display text-2xl sm:text-3xl font-bold tracking-tight">
-          <span className="grad-text"><Counter to={value} decimals={1} suffix="%" /></span>
-        </div>
-        <div className="mt-0.5 font-mono text-[9px] uppercase tracking-[0.24em] text-slate-500">Overall Accuracy</div>
-      </div>
-    </div>
-  );
 }
 
 function MetricTile({ label, value, decimals = 1, suffix = '%', icon: Icon, description, fallbackText = 'Awaiting Evaluation' }) {
