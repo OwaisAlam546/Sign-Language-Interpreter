@@ -187,6 +187,9 @@ const AccordionGallery = ({
     } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
       e.preventDefault();
       changeActive((i - 1 + count) % count);
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      changeActive(i);
     }
   };
 

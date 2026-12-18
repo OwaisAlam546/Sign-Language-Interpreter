@@ -189,48 +189,48 @@ export const ASL_LANDMARKS = {
     [0.79, 0.835],
   ],
 
-  // M: 3 fingers folded over thumb
+  // M: Kaggle trained pose — high knuckles, 3 fingers (index, middle, ring) draped down over tucked thumb; pinky curled
   M: [
-    [0.50, 0.84],
-    [0.38, 0.74], [0.42, 0.66], [0.56, 0.62], [0.72, 0.60],
-    [0.48, 0.60], [0.47, 0.49], [0.48, 0.55], [0.48, 0.62],
-    [0.58, 0.59], [0.58, 0.48], [0.58, 0.54], [0.58, 0.62],
-    [0.68, 0.60], [0.68, 0.49], [0.68, 0.55], [0.68, 0.63],
-    [0.80, 0.63], [0.81, 0.56], [0.80, 0.63], [0.78, 0.69],
-    [0.78, 0.835],
+    [0.50, 0.85],
+    [0.39, 0.75], [0.35, 0.65], [0.43, 0.57], [0.54, 0.55],
+    [0.36, 0.36], [0.36, 0.50], [0.37, 0.62], [0.38, 0.72],
+    [0.48, 0.34], [0.48, 0.49], [0.48, 0.62], [0.48, 0.73],
+    [0.60, 0.36], [0.60, 0.50], [0.59, 0.62], [0.59, 0.71],
+    [0.71, 0.41], [0.73, 0.52], [0.69, 0.58], [0.65, 0.58],
+    [0.72, 0.82],
   ],
 
-  // N: 2 fingers folded over thumb
+  // N: Kaggle trained pose — high knuckles, 2 fingers (index, middle) draped down over tucked thumb; ring & pinky curled
   N: [
-    [0.50, 0.84],
-    [0.38, 0.74], [0.41, 0.66], [0.50, 0.62], [0.62, 0.59],
-    [0.48, 0.60], [0.47, 0.49], [0.48, 0.55], [0.48, 0.62],
-    [0.58, 0.59], [0.58, 0.48], [0.58, 0.54], [0.58, 0.62],
-    [0.70, 0.60], [0.72, 0.53], [0.72, 0.60], [0.70, 0.66],
-    [0.81, 0.63], [0.82, 0.57], [0.81, 0.64], [0.78, 0.70],
-    [0.78, 0.835],
+    [0.50, 0.85],
+    [0.39, 0.75], [0.35, 0.64], [0.43, 0.57], [0.53, 0.55],
+    [0.38, 0.36], [0.38, 0.51], [0.39, 0.64], [0.40, 0.74],
+    [0.50, 0.34], [0.50, 0.50], [0.50, 0.64], [0.50, 0.74],
+    [0.62, 0.38], [0.64, 0.49], [0.61, 0.56], [0.57, 0.55],
+    [0.72, 0.43], [0.74, 0.53], [0.70, 0.58], [0.66, 0.57],
+    [0.72, 0.82],
   ],
 
-  // O: All four fingertips curve down meeting thumb tip
+  // O: Kaggle trained 3/4 side profile — open circular "O" ring between curved thumb and arched fingertips
   O: [
-    [0.50, 0.84],
-    [0.38, 0.74], [0.32, 0.65], [0.35, 0.55], [0.44, 0.49],
-    [0.52, 0.60], [0.52, 0.44], [0.47, 0.43], [0.44, 0.49],
-    [0.62, 0.59], [0.61, 0.43], [0.52, 0.44], [0.46, 0.49],
-    [0.71, 0.60], [0.69, 0.45], [0.58, 0.46], [0.49, 0.50],
-    [0.80, 0.63], [0.78, 0.49], [0.66, 0.49], [0.52, 0.51],
-    [0.78, 0.835],
+    [0.68, 0.84],
+    [0.46, 0.78], [0.32, 0.68], [0.24, 0.56], [0.25, 0.44],
+    [0.50, 0.50], [0.43, 0.34], [0.33, 0.37], [0.27, 0.43],
+    [0.54, 0.47], [0.46, 0.30], [0.34, 0.34], [0.28, 0.43],
+    [0.59, 0.47], [0.49, 0.31], [0.37, 0.36], [0.31, 0.44],
+    [0.64, 0.49], [0.53, 0.36], [0.41, 0.39], [0.33, 0.45],
+    [0.75, 0.80],
   ],
 
-  // P: Downward angled "K": wrist tilted, index forward-down, middle straight down
+  // P: Kaggle trained side profile — index extended horizontally left, middle bent down touching thumb tip
   P: [
-    [0.48, 0.68],
-    [0.42, 0.72], [0.43, 0.77], [0.49, 0.81], [0.55, 0.82],
-    [0.52, 0.70], [0.46, 0.77], [0.40, 0.83], [0.34, 0.88],
-    [0.58, 0.71], [0.56, 0.81], [0.55, 0.90], [0.54, 0.98],
-    [0.65, 0.69], [0.66, 0.74], [0.65, 0.78], [0.63, 0.78],
-    [0.72, 0.67], [0.73, 0.72], [0.72, 0.76], [0.70, 0.76],
-    [0.68, 0.62],
+    [0.82, 0.55],
+    [0.76, 0.60], [0.64, 0.64], [0.52, 0.69], [0.41, 0.72],
+    [0.54, 0.37], [0.36, 0.35], [0.24, 0.34], [0.15, 0.33],
+    [0.52, 0.39], [0.35, 0.48], [0.35, 0.60], [0.40, 0.70],
+    [0.51, 0.43], [0.39, 0.50], [0.41, 0.59], [0.45, 0.64],
+    [0.52, 0.47], [0.44, 0.52], [0.46, 0.59], [0.49, 0.62],
+    [0.78, 0.44],
   ],
 
   // Q: Downward angled "G": index and thumb pointing straight down
@@ -266,15 +266,15 @@ export const ASL_LANDMARKS = {
     [0.78, 0.835],
   ],
 
-  // T: Closed fist with thumb tucked between index and middle
+  // T: Kaggle trained pose — palm forward, middle/ring/pinky curled, index hooked up, thumb extended out wide
   T: [
-    [0.50, 0.84],
-    [0.38, 0.74], [0.41, 0.64], [0.47, 0.54], [0.52, 0.45],
-    [0.48, 0.60], [0.44, 0.49], [0.46, 0.56], [0.47, 0.63],
-    [0.59, 0.59], [0.59, 0.48], [0.59, 0.56], [0.59, 0.64],
-    [0.70, 0.60], [0.70, 0.50], [0.70, 0.57], [0.69, 0.65],
-    [0.81, 0.63], [0.81, 0.56], [0.80, 0.63], [0.78, 0.69],
-    [0.78, 0.835],
+    [0.60, 0.86],
+    [0.42, 0.82], [0.25, 0.73], [0.15, 0.60], [0.10, 0.48],
+    [0.39, 0.54], [0.39, 0.35], [0.39, 0.31], [0.41, 0.35],
+    [0.50, 0.52], [0.49, 0.39], [0.51, 0.54], [0.50, 0.59],
+    [0.61, 0.53], [0.60, 0.42], [0.61, 0.56], [0.60, 0.61],
+    [0.72, 0.55], [0.71, 0.46], [0.71, 0.57], [0.70, 0.61],
+    [0.76, 0.835],
   ],
 
   // U: Index and Middle fingers upright and touching side-by-side
@@ -341,6 +341,22 @@ export const ASL_LANDMARKS = {
     [0.71, 0.60], [0.70, 0.50], [0.70, 0.58], [0.69, 0.66],
     [0.81, 0.63], [0.80, 0.55], [0.79, 0.63], [0.77, 0.70],
     [0.78, 0.835],
+  ],
+
+  // DEL: Live swipe-delete preview — open right palm centered for full horizontal right-to-left sweep
+  DEL: OPEN_LANDMARKS.slice(0, 21).map(([x, y]) => [
+    +(0.50 + (x - 0.51) * 0.78).toFixed(3),
+    +(0.53 + (y - 0.51) * 0.78).toFixed(3),
+  ]),
+
+  // SPACE: Kaggle 28-class dataset pose — palm-up open hand, thumb raised upright, four fingers forward
+  SPACE: [
+    [0.73, 0.82],
+    [0.79, 0.68], [0.82, 0.51], [0.83, 0.35], [0.84, 0.22],
+    [0.79, 0.66], [0.72, 0.69], [0.68, 0.68], [0.66, 0.64],
+    [0.69, 0.73], [0.55, 0.71], [0.47, 0.67], [0.40, 0.65],
+    [0.60, 0.76], [0.43, 0.70], [0.31, 0.64], [0.23, 0.59],
+    [0.51, 0.79], [0.34, 0.72], [0.24, 0.66], [0.16, 0.61],
   ],
 };
 
@@ -925,6 +941,29 @@ function getZTrajectory(time) {
   return { dx, dy };
 }
 
+// Compute dynamic trajectory offset for DEL (live swipe-delete: level sweep right -> left, then smooth reset)
+function getDelTrajectory(time) {
+  const duration = 2200;
+  const t = (time % duration) / duration;
+  const startX = 0.16;  // Right side / shoulder start
+  const endX = -0.15;   // Center chest / left end
+  let dx = startX;
+  if (t < 0.16) {
+    dx = startX;
+  } else if (t < 0.56) {
+    const p = (t - 0.16) / 0.40;
+    const ease = 0.5 - 0.5 * Math.cos(p * Math.PI);
+    dx = startX + (endX - startX) * ease;
+  } else if (t < 0.74) {
+    dx = endX;
+  } else {
+    const p = (t - 0.74) / 0.26;
+    const ease = 0.5 - 0.5 * Math.cos(p * Math.PI);
+    dx = endX + (startX - endX) * ease;
+  }
+  return { dx, dy: 0 };
+}
+
 // Compute transformed point with dynamic offsets & subtle organic breathing motion
 function evaluateLandmark(basePt, i, poseKey, now, elapsed, morphBlend = 1) {
   const [origX, origY] = basePt;
@@ -933,12 +972,14 @@ function evaluateLandmark(basePt, i, poseKey, now, elapsed, morphBlend = 1) {
 
   const key = String(poseKey || '').trim().toUpperCase();
 
-  // Subtle living breathing motion & fingertip tremor
-  const isTipOrDIP = i === 4 || i === 8 || i === 12 || i === 16 || i === 20 ||
-    i === 3 || i === 7 || i === 11 || i === 15 || i === 19;
-  const breath = Math.sin(now * 0.0018) * 0.005;
-  const microTremor = isTipOrDIP ? Math.sin(now * 0.0042 + i * 0.8) * 0.0018 : 0;
-  y += breath + microTremor;
+  // Subtle living breathing motion & fingertip tremor (kept disabled during level DEL swipe)
+  if (key !== 'DEL') {
+    const isTipOrDIP = i === 4 || i === 8 || i === 12 || i === 16 || i === 20 ||
+      i === 3 || i === 7 || i === 11 || i === 15 || i === 19;
+    const breath = Math.sin(now * 0.0018) * 0.005;
+    const microTremor = isTipOrDIP ? Math.sin(now * 0.0042 + i * 0.8) * 0.0018 : 0;
+    y += breath + microTremor;
+  }
 
   const timeForTrajectory = elapsed !== undefined ? elapsed : now;
 
@@ -958,6 +999,13 @@ function evaluateLandmark(basePt, i, poseKey, now, elapsed, morphBlend = 1) {
   // Dynamic trajectory for ASL "Z"
   if (key === 'Z') {
     const { dx, dy } = getZTrajectory(timeForTrajectory);
+    x += dx * morphBlend;
+    y += dy * morphBlend;
+  }
+
+  // Dynamic trajectory for live Swipe-Delete ("DEL")
+  if (key === 'DEL') {
+    const { dx, dy } = getDelTrajectory(timeForTrajectory);
     x += dx * morphBlend;
     y += dy * morphBlend;
   }
@@ -988,6 +1036,7 @@ export default function HandSkeleton({
   glow = true,
   onActivePoseChange,
 }) {
+  const svgRef = useRef(null);
   const circleRefs = useRef([]);
   const lineRefs = useRef([]);
   const startTimeRef = useRef(performance.now());
@@ -1052,10 +1101,22 @@ export default function HandSkeleton({
     }
 
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    let raf;
+    let raf = 0;
+    let inView = true;
+    let destroyed = false;
+    let lastDraw = 0;
 
     const tick = (time) => {
+      raf = 0;
+      if (destroyed) return;
       const now = time || performance.now();
+      if (lastDraw && now - lastDraw < 15.5) {
+        if (inView && !document.hidden && !reduce) {
+          raf = requestAnimationFrame(tick);
+        }
+        return;
+      }
+      lastDraw = now;
       const elapsed = now - startTimeRef.current;
       const currentAuto = autoRef.current;
       const currentPoseName = poseNameRef.current;
@@ -1089,7 +1150,9 @@ export default function HandSkeleton({
           syncRef.current.updateHand2(hand2);
         }
 
-        raf = requestAnimationFrame(tick);
+        if (inView && !document.hidden && !reduce) {
+          raf = requestAnimationFrame(tick);
+        }
         return;
       }
 
@@ -1149,7 +1212,8 @@ export default function HandSkeleton({
           activeKey = blend > 0.5 ? nextKey : currKey;
         }
 
-        for (let i = 0; i <= 21; i++) {
+        const ptLimit = is22Pt ? 21 : 20;
+        for (let i = 0; i <= ptLimit; i++) {
           const s = sourcePts[i] || OPEN_LANDMARKS[i];
           const trg = targetPts[i] || OPEN_LANDMARKS[i];
           const blendedBase = [
@@ -1159,12 +1223,12 @@ export default function HandSkeleton({
           pts.push(evaluateLandmark(blendedBase, i, activeKey, now, now, blend));
         }
       } else {
-        // ── MODE 4: SINGLE ALPHABET LETTER (A–Z) ──
+        // ── MODE 4: SINGLE STATIC OR DYNAMIC GESTURE ──
         const targetLandmarks = getRawLandmarks(currentPoseName);
         const prevLandmarks = getRawLandmarks(prevPoseName);
 
         const key = String(currentPoseName || '').trim().toUpperCase();
-        const isDynamicLetter = key === 'J' || key === 'Z';
+        const isDynamicLetter = key === 'J' || key === 'Z' || key === 'DEL';
 
         let blend = 1;
         if (!loop) {
@@ -1188,7 +1252,8 @@ export default function HandSkeleton({
           }
         }
 
-        for (let i = 0; i <= 21; i++) {
+        const ptLimit = is22Pt ? 21 : 20;
+        for (let i = 0; i <= ptLimit; i++) {
           const p0 = prevLandmarks[i] || OPEN_LANDMARKS[i];
           const p1 = targetLandmarks[i] || OPEN_LANDMARKS[i];
 
@@ -1226,11 +1291,40 @@ export default function HandSkeleton({
         }
       });
 
-      raf = requestAnimationFrame(tick);
+      if (inView && !document.hidden && !reduce) {
+        raf = requestAnimationFrame(tick);
+      }
     };
 
+    let observer;
+    if (svgRef.current && typeof IntersectionObserver !== 'undefined') {
+      observer = new IntersectionObserver(
+        ([entry]) => {
+          const wasInView = inView;
+          inView = entry.isIntersecting;
+          if (inView && !wasInView && !document.hidden && !reduce && !raf) {
+            raf = requestAnimationFrame(tick);
+          }
+        },
+        { rootMargin: '120px' }
+      );
+      observer.observe(svgRef.current);
+    }
+
+    const onVisibility = () => {
+      if (!document.hidden && inView && !reduce && !raf) {
+        raf = requestAnimationFrame(tick);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
     raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      destroyed = true;
+      if (raf) cancelAnimationFrame(raf);
+      observer?.disconnect();
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [loop, interval, word, hand, syncRef]);
 
   const uid = useId().replace(/:/g, '');
@@ -1242,6 +1336,7 @@ export default function HandSkeleton({
 
   return (
     <svg
+      ref={svgRef}
       viewBox="0 0 100 100"
       className={className}
       role="img"

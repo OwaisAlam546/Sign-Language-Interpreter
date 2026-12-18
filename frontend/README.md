@@ -1,6 +1,6 @@
 # SignSpeak AI — Frontend
 
-> **Breaking Communication Barriers Through AI** — Real-Time ASL Alphabet Translator (Final Year Project · BCA VI · Ramaiah College)
+> **Breaking Communication Barriers Through AI** — Real-Time ASL Alphabet Translator (Final Year Project · BCA V · Ramaiah College)
 
 React + Vite frontend for real-time ASL fingerspelling translation. Live webcam recognition runs **entirely client-side** in the browser using MediaPipe `HandLandmarker` and ONNX Runtime Web (WASM), while optionally probing the Express Gateway / FastAPI backend for health status.
 

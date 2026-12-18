@@ -720,7 +720,7 @@ export default function SpinningGlobe({
       const rect = canvas.getBoundingClientRect();
       const mouseX = e.clientX - rect.left;
       const mouseY = e.clientY - rect.top;
-      const radius = Math.min(rect.width, rect.height) * 0.42 * zoomRef.current;
+      const radius = Math.min(rect.width, rect.height) * 0.40 * zoomRef.current;
       const centerX = rect.width / 2;
       const centerY = rect.height / 2;
 
@@ -894,12 +894,14 @@ export default function SpinningGlobe({
         </div>
 
         {/* Circular Compass / Rotation Dial (Bottom-Right, Compact) */}
-        <div
+        <button
+          type="button"
           onClick={() => {
             rotationRef.current.lon += 45;
           }}
-          className="absolute right-3 bottom-2.5 flex flex-col items-center gap-0.5 cursor-pointer group z-20"
+          className="absolute right-3 bottom-2.5 flex flex-col items-center gap-0.5 cursor-pointer group z-20 bg-transparent border-0 p-0"
           title="Click to advance longitude heading"
+          aria-label="Advance globe longitude heading by 45 degrees"
         >
           <div className="relative grid h-11 w-11 sm:h-12 sm:w-12 place-items-center rounded-full border border-cyan-400/30 bg-slate-950/80 backdrop-blur-md shadow-[0_0_15px_rgba(0,217,255,0.15)] group-hover:border-cyan-400/60 transition-all">
             <div className="absolute inset-1 rounded-full border border-dashed border-white/15" />
@@ -917,7 +919,7 @@ export default function SpinningGlobe({
           <span className="font-mono text-[8px] uppercase tracking-wider text-slate-400 group-hover:text-cyan-300 transition-colors">
             Rotate
           </span>
-        </div>
+        </button>
 
         {/* Floating Node HUD Card on Hover */}
         {hoveredNode && (

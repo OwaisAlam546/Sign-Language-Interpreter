@@ -204,8 +204,8 @@ html.light ::selection {
 /* ── Modern Multi-Layer Glassmorphism (Theme-Adaptive) ── */
 .glass {
   background: var(--bg-card);
-  backdrop-filter: blur(24px) saturate(190%);
-  -webkit-backdrop-filter: blur(24px) saturate(190%);
+  backdrop-filter: blur(18px) saturate(165%);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
   border: 1px solid var(--border-subtle);
   box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.12), var(--shadow-card);
   transition: background 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
@@ -213,8 +213,8 @@ html.light ::selection {
 
 .glass-frosted {
   background: var(--bg-card);
-  backdrop-filter: blur(28px) saturate(200%);
-  -webkit-backdrop-filter: blur(28px) saturate(200%);
+  backdrop-filter: blur(20px) saturate(175%);
+  -webkit-backdrop-filter: blur(20px) saturate(175%);
   border: 1px solid var(--border-subtle);
   box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.14), inset 0 0 20px 0 rgba(0, 217, 255, 0.05), var(--shadow-card);
   transition: background 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
@@ -222,8 +222,8 @@ html.light ::selection {
 
 .glass-card {
   background: var(--bg-card);
-  backdrop-filter: blur(30px) saturate(200%);
-  -webkit-backdrop-filter: blur(30px) saturate(200%);
+  backdrop-filter: blur(20px) saturate(175%);
+  -webkit-backdrop-filter: blur(20px) saturate(175%);
   border: 1px solid var(--border-subtle);
   box-shadow: inset 0 1px 1px 0 rgba(255, 255, 255, 0.14), inset 0 0 25px 0 rgba(0, 217, 255, 0.04), var(--shadow-card);
   transition: background 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
@@ -347,7 +347,7 @@ html.light ::selection {
   -webkit-mask-image: radial-gradient(ellipse 80% 70% at 50% 35%, black 20%, transparent 75%);
 }
 
-/* Film grain / noise */
+/* Film grain / noise — isolated GPU layer so animated layers underneath do not re-rasterize SVG filter */
 .noise::after {
   content: '';
   position: fixed;
@@ -355,6 +355,9 @@ html.light ::selection {
   z-index: 90;
   pointer-events: none;
   opacity: 0.025;
+  transform: translateZ(0);
+  will-change: opacity;
+  contain: strict;
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
@@ -366,7 +369,7 @@ html.light ::selection {
   color: transparent;
 }
 
-/* Shimmer sweep on buttons */
+/* Shimmer sweep on buttons — GPU-only transform animation */
 .btn-shimmer {
   position: relative;
   overflow: hidden;
@@ -375,10 +378,13 @@ html.light ::selection {
 .btn-shimmer::before {
   content: '';
   position: absolute;
-  inset: 0;
-  background: linear-gradient(115deg, transparent 30%, rgba(255, 255, 255, 0.28) 50%, transparent 70%);
-  background-size: 220% 100%;
+  top: 0;
+  bottom: 0;
+  left: -100%;
+  width: 200%;
+  background: linear-gradient(115deg, transparent 35%, rgba(255, 255, 255, 0.28) 50%, transparent 65%);
   animation: shimmer 3.6s linear infinite;
+  will-change: transform;
   pointer-events: none;
 }
 
@@ -387,15 +393,17 @@ html.light ::selection {
   background: conic-gradient(from 180deg, var(--accent-cyan), var(--accent-blue), var(--accent-soft), var(--accent-cyan));
 }
 
-/* Scanline sweep for webcam window */
+/* Scanline sweep for webcam window — GPU-only transform animation (avoids layout/paint on top) */
 .scanline::before {
   content: '';
   position: absolute;
+  top: 0;
   left: 0;
   right: 0;
   height: 22%;
   background: linear-gradient(180deg, transparent, rgba(0, 217, 255, 0.08), rgba(0, 217, 255, 0.22), rgba(0, 217, 255, 0.08), transparent);
   animation: scan 2.8s ease-in-out infinite;
+  will-change: transform, opacity;
   pointer-events: none;
   z-index: 5;
 }
@@ -2156,82 +2164,6 @@ html.dark #team .mt-20 .glass-card:hover,
   box-shadow: 0 0 30px rgba(0, 217, 255, 0.22), var(--shadow-card) !important;
 }
 
-/* ── Contact Form Card in Light Mode: Clean White with Soft Elevated Inputs ── */
-html.light #contact form.glass-card {
-  background-color: #FFFFFF !important;
-  border-color: var(--border-default) !important;
-  box-shadow: var(--shadow-card) !important;
-  color: var(--text-primary) !important;
-}
-
-html.light #contact form.glass-card .font-sans,
-html.light #contact form.glass-card label {
-  color: var(--text-secondary) !important;
-}
-
-html.light #contact form.glass-card input,
-html.light #contact form.glass-card textarea {
-  background-color: var(--surface-elevated) !important;
-  /* #F0F3F7 */
-  color: var(--text-primary) !important;
-  /* #14283D */
-  border-color: var(--border-default) !important;
-  /* #C5D0DC */
-}
-
-html.light #contact form.glass-card input:focus,
-html.light #contact form.glass-card textarea:focus {
-  border-color: var(--accent-primary) !important;
-  /* #087F9B */
-  box-shadow: 0 0 0 3px rgba(8, 127, 155, 0.18) !important;
-  background-color: #FFFFFF !important;
-}
-
-/* Contact Quote Card: Deep Navy Highlight */
-html.light #contact .flex-1.glass-card {
-  background-color: var(--surface-navy) !important;
-  border-color: var(--surface-navy-soft) !important;
-  color: var(--text-inverse) !important;
-}
-
-html.light #contact .flex-1.glass-card p.font-display {
-  color: var(--text-inverse) !important;
-}
-
-html.light #contact .flex-1.glass-card p.text-slate-300 {
-  color: #DCE4ED !important;
-}
-
-/* Contact Info Cards (Email & Institution): Crisp White with Deep Navy text & Soft Cyan icons */
-html.light #contact .space-y-4 .glass-card:not(.flex-1) {
-  background-color: #FFFFFF !important;
-  border: 1px solid var(--border-default) !important;
-  /* #C5D0DC */
-  box-shadow: var(--shadow-card) !important;
-}
-
-html.light #contact .space-y-4 .glass-card:not(.flex-1) .text-white,
-html.light #contact .space-y-4 .glass-card:not(.flex-1) .text-slate-200 {
-  color: var(--text-primary) !important;
-  /* Deep Navy #14283D */
-}
-
-html.light #contact .space-y-4 .glass-card:not(.flex-1) .text-cyan-300\/80 {
-  color: var(--accent-primary) !important;
-  /* #087F9B */
-}
-
-html.light #contact .space-y-4 .glass-card:not(.flex-1) span.rounded-xl {
-  background-color: var(--accent-soft) !important;
-  /* #D5F2F7 */
-  border: 1px solid rgba(8, 127, 155, 0.35) !important;
-}
-
-html.light #contact .space-y-4 .glass-card:not(.flex-1) svg {
-  color: var(--accent-primary) !important;
-  /* #087F9B */
-}
-
 /* ── Model Section Cards: Crisp White with Deep Navy numbers and Teal labels ── */
 html.light #model .glass-card {
   background-color: #FFFFFF !important;
@@ -2559,7 +2491,7 @@ html.light .has-cursor div.mix-blend-difference {
 
 @keyframes scan {
   0% {
-    top: 8%;
+    transform: translate3d(0, 36%, 0);
     opacity: 0;
   }
 
@@ -2572,7 +2504,7 @@ html.light .has-cursor div.mix-blend-difference {
   }
 
   100% {
-    top: 88%;
+    transform: translate3d(0, 300%, 0);
     opacity: 0;
   }
 }
@@ -2593,21 +2525,21 @@ html.light .has-cursor div.mix-blend-difference {
 
 @keyframes shimmer {
   from {
-    background-position: -200% 0;
+    transform: translate3d(0, 0, 0);
   }
 
   to {
-    background-position: 200% 0;
+    transform: translate3d(100%, 0, 0);
   }
 }
 
 @keyframes gridPan {
   from {
-    background-position: 0 0;
+    transform: translate3d(0, 0, 0);
   }
 
   to {
-    background-position: 0 48px;
+    transform: translate3d(0, 48px, 0);
   }
 }
 
@@ -2674,26 +2606,17 @@ select option {
   color: #EAF6FA;
 }
 
-/* World Map SVG Elements */
-#world-countries path {
-  vector-effect: non-scaling-stroke;
-  transition: fill 0.25s ease, stroke 0.25s ease;
+.scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 
-#india-highlight path {
-  vector-effect: non-scaling-stroke;
-}
-
-#network-connections path {
-  vector-effect: non-scaling-stroke;
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
 }
 
 /* Respect user motion preferences */
 @media (prefers-reduced-motion: reduce) {
-  #network-connections circle animateMotion {
-    dur: 0s !important;
-  }
-
   .animate-ping,
   .animate-pulse {
     animation: none !important;

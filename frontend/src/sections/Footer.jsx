@@ -15,8 +15,8 @@ const QUICK = [
 
 const SOCIALS = [
   { icon: FiGithub, href: 'https://github.com/OwaisAlam546/Sign-Language-Interpreter', label: 'GitHub' },
-  { icon: FiLinkedin, href: 'https://linkedin.com', label: 'LinkedIn' },
-  { icon: FiMail, href: 'mailto:mohdowaisalam177@gmail.com', label: 'Email' },
+  { icon: FiLinkedin, href: 'https://www.linkedin.com/in/niranjan-m-108b03345/', label: 'LinkedIn' },
+  { icon: FiMail, href: 'mailto:tempremail544@gmail.com', label: 'Email' },
 ];
 
 function scrollTop() {
@@ -67,15 +67,16 @@ export default function Footer() {
           <div className="footer-columns grid gap-6 sm:gap-8 md:grid-cols-[1.3fr_0.85fr_1fr]">
             {/* brand */}
             <div>
-              <div
-                className="flex items-center gap-2.5 cursor-pointer"
+              <button
+                type="button"
+                className="flex items-center gap-2.5 cursor-pointer bg-transparent border-0 p-0 text-left"
                 onClick={() => (path !== '/' ? navigate('/') : scrollTop())}
               >
                 <span className="grid h-8 w-8 sm:h-9 sm:w-9 place-items-center rounded-xl bg-gradient-to-br from-[#00D9FF] via-[#83E8F5] to-[#168BFF] shadow-glow">
                   <svg viewBox="0 0 24 24" className="h-4 w-4 text-slate-950" fill="currentColor" aria-hidden="true"><path d="M12 2 L15.5 9.5 L23 12 L15.5 14.5 L12 22 L8.5 14.5 L1 12 L8.5 9.5 Z" /></svg>
                 </span>
                 <span className="font-display text-base sm:text-lg font-bold text-white tracking-tight">SignSpeak <span className="grad-text">AI</span></span>
-              </div>
+              </button>
               <p className="mt-2.5 max-w-xs font-sans text-xs sm:text-[13px] leading-relaxed text-slate-400">
                 A real-time sign language translator powered by computer vision and deep learning. Breaking communication barriers through AI.
               </p>

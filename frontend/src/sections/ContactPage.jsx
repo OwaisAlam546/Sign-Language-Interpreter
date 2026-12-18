@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import SpinningGlobe from './analytics/SpinningGlobe.jsx';
 import { resolveGatewayV1Base } from '../lib/apiBase.js';
 import {
@@ -34,30 +34,44 @@ export default function ContactPage() {
   const [submitErrorMsg, setSubmitErrorMsg] = useState('');
   const [copiedEmail, setCopiedEmail] = useState(false);
   const [copyError, setCopyError] = useState(false);
+  const inFlightRef = useRef(false);
 
   const validate = () => {
     const errs = {};
-    if (!formData.name.trim()) {
+    const cleanName = formData.name.trim();
+    const cleanEmail = formData.email.trim();
+    const cleanSubject = formData.subject.trim();
+    const cleanMessage = formData.message.trim();
+
+    if (!cleanName) {
       errs.name = 'Full name is required';
-    } else if (formData.name.trim().length < 2) {
+    } else if (cleanName.length < 2) {
       errs.name = 'Name must be at least 2 characters';
+    } else if (cleanName.length > 80) {
+      errs.name = 'Name must be 80 characters or fewer';
     }
 
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!formData.email.trim()) {
+    if (!cleanEmail) {
       errs.email = 'Email address is required';
-    } else if (!emailRegex.test(formData.email.trim())) {
+    } else if (cleanEmail.length > 160 || !emailRegex.test(cleanEmail)) {
       errs.email = 'Please provide a valid email address';
     }
 
-    if (!formData.subject.trim()) {
+    if (!cleanSubject) {
       errs.subject = 'Subject is required';
+    } else if (cleanSubject.length < 2) {
+      errs.subject = 'Subject must be at least 2 characters';
+    } else if (cleanSubject.length > 150) {
+      errs.subject = 'Subject must be 150 characters or fewer';
     }
 
-    if (!formData.message.trim()) {
+    if (!cleanMessage) {
       errs.message = 'Message content is required';
-    } else if (formData.message.trim().length < 10) {
+    } else if (cleanMessage.length < 10) {
       errs.message = 'Please provide a bit more detail (minimum 10 characters)';
+    } else if (cleanMessage.length > 2000) {
+      errs.message = 'Message must be 2,000 characters or fewer';
     }
 
     setErrors(errs);
@@ -74,35 +88,60 @@ export default function ContactPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (inFlightRef.current || submitting) return;
     if (!validate()) return;
 
+    inFlightRef.current = true;
     setSubmitting(true);
     setSubmitStatus(null);
     setSubmitErrorMsg('');
 
     try {
-      const res = await fetch(`${GATEWAY_BASE}/contact`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: formData.name.trim(),
-          email: formData.email.trim(),
-          role: formData.role.trim(),
-          subject: formData.subject.trim(),
-          message: formData.message.trim(),
-          website: formData.website,
-        }),
-        signal: AbortSignal.timeout(10000),
-      });
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 15000);
+      let res;
+      try {
+        res = await fetch(`${GATEWAY_BASE}/contact`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: formData.name.trim(),
+            email: formData.email.trim(),
+            role: formData.role.trim(),
+            subject: formData.subject.trim(),
+            message: formData.message.trim(),
+            website: formData.website,
+          }),
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timeout);
+      }
       const payload = await res.json().catch(() => null);
       if (!res.ok || !payload?.success) {
+        if (Array.isArray(payload?.error?.details)) {
+          const fieldErrs = {};
+          for (const item of payload.error.details) {
+            if (item?.field && item?.message && !fieldErrs[item.field]) {
+              fieldErrs[item.field] = item.message;
+            }
+          }
+          if (Object.keys(fieldErrs).length > 0) {
+            setErrors((prev) => ({ ...prev, ...fieldErrs }));
+          }
+        }
         throw new Error(payload?.error?.message || `Delivery service returned HTTP ${res.status}. Please use the direct email link below.`);
       }
       setSubmitStatus('success');
     } catch (err) {
-      setSubmitErrorMsg(err?.message || 'Unable to reach the contact service. Please use the direct email below.');
+      if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+        setSubmitErrorMsg('Contact service timed out before confirming delivery. Please try again or use the direct email below.');
+      } else {
+        setSubmitErrorMsg(err?.message || 'Unable to reach the contact service. Please use the direct email below.');
+      }
       setSubmitStatus('error');
     } finally {
+      inFlightRef.current = false;
       setSubmitting(false);
     }
   };
@@ -127,7 +166,7 @@ export default function ContactPage() {
       if (!navigator.clipboard?.writeText) {
         throw new Error('Clipboard API unavailable');
       }
-      await navigator.clipboard.writeText('mohdowaisalam177@gmail.com');
+      await navigator.clipboard.writeText('tempremail544@gmail.com');
       setCopiedEmail(true);
       setTimeout(() => setCopiedEmail(false), 2500);
     } catch {
@@ -202,16 +241,16 @@ export default function ContactPage() {
 
             {submitStatus === 'success' ? (
               /* Success State Card */
-              <div className="py-6 text-center space-y-4 animate-in fade-in zoom-in-95 duration-400 flex flex-col justify-center flex-1">
+              <div className="py-6 text-center space-y-4 transition-all duration-400 flex flex-col justify-center flex-1">
                 <div className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-[#00D9FF]/15 text-[#00D9FF] border border-[#00D9FF]/30 shadow-[0_0_20px_rgba(0,217,255,0.4)]">
                   <FiCheckCircle className="h-8 w-8" />
                 </div>
                 <div>
                   <h3 className="font-display text-xl font-bold text-[var(--text-main)]">
-                    Message Dispatched
+                    Message Delivered
                   </h3>
                   <p className="mt-2 text-xs sm:text-sm text-[var(--text-sub)] leading-relaxed">
-                    Thank you, <strong className="text-[var(--text-main)]">{formData.name}</strong>. Your message regarding <em className="text-[var(--accent-cyan)]">"{formData.subject}"</em> has been received and queued for review by the SignSpeak AI team.
+                    Thank you, <strong className="text-[var(--text-main)]">{formData.name}</strong>. Your message regarding <em className="text-[var(--accent-cyan)]">"{formData.subject}"</em> has been accepted for delivery to the SignSpeak AI team.
                   </p>
                 </div>
 
@@ -228,7 +267,7 @@ export default function ContactPage() {
                   )}
                   <div className="flex justify-between">
                     <span>Status:</span>
-                    <span className="text-[#00D9FF] font-semibold">● Awaiting Review</span>
+                    <span className="text-[#00D9FF] font-semibold">● Delivered</span>
                   </div>
                 </div>
 
@@ -256,7 +295,7 @@ export default function ContactPage() {
                 {submitStatus === 'error' && (
                   <div
                     role="alert"
-                    className="mb-3 flex items-start gap-2 rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2.5 text-xs text-red-300"
+                    className="mb-3 flex items-start gap-2 rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2.5 text-xs text-red-700 dark:text-red-300"
                   >
                     <FiAlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                     <span>{submitErrorMsg}</span>
@@ -268,7 +307,8 @@ export default function ContactPage() {
                   value={formData.website}
                   onChange={handleChange}
                   tabIndex={-1}
-                  autoComplete="off"
+                  autoComplete="new-password"
+                  data-lpignore="true"
                   aria-hidden="true"
                   className="sr-only"
                 />
@@ -279,13 +319,14 @@ export default function ContactPage() {
                       htmlFor="contact-name"
                       className="block font-sans text-xs font-semibold text-[var(--text-main)] mb-1"
                     >
-                      Full Name <span className="text-red-400">*</span>
+                      Full Name <span className="text-red-600 dark:text-red-400">*</span>
                     </label>
                     <div className="relative">
                       <input
                         id="contact-name"
                         name="name"
                         type="text"
+                        maxLength={80}
                         value={formData.name}
                         onChange={handleChange}
                         placeholder="e.g. Alex Morgan"
@@ -296,7 +337,7 @@ export default function ContactPage() {
                       />
                     </div>
                     {errors.name && (
-                      <p className="mt-1 flex items-center gap-1 text-[11px] text-red-400 font-sans">
+                      <p className="mt-1 flex items-center gap-1 text-[11px] text-red-600 dark:text-red-400 font-sans">
                         <FiAlertCircle className="h-3 w-3 inline" />
                         {errors.name}
                       </p>
@@ -309,12 +350,13 @@ export default function ContactPage() {
                       htmlFor="contact-email"
                       className="block font-sans text-xs font-semibold text-[var(--text-main)] mb-1"
                     >
-                      Email Address <span className="text-red-400">*</span>
+                      Email Address <span className="text-red-600 dark:text-red-400">*</span>
                     </label>
                     <input
                       id="contact-email"
                       name="email"
                       type="email"
+                      maxLength={160}
                       value={formData.email}
                       onChange={handleChange}
                       placeholder="alex@domain.com"
@@ -324,7 +366,7 @@ export default function ContactPage() {
                         }`}
                     />
                     {errors.email && (
-                      <p className="mt-1 flex items-center gap-1 text-[11px] text-red-400 font-sans">
+                      <p className="mt-1 flex items-center gap-1 text-[11px] text-red-600 dark:text-red-400 font-sans">
                         <FiAlertCircle className="h-3 w-3 inline" />
                         {errors.email}
                       </p>
@@ -364,12 +406,13 @@ export default function ContactPage() {
                         htmlFor="contact-subject"
                         className="block font-sans text-xs font-semibold text-[var(--text-main)] mb-1"
                       >
-                        Subject <span className="text-red-400">*</span>
+                        Subject <span className="text-red-600 dark:text-red-400">*</span>
                       </label>
                       <input
                         id="contact-subject"
                         name="subject"
                         type="text"
+                        maxLength={150}
                         value={formData.subject}
                         onChange={handleChange}
                         placeholder="e.g. Research inquiry"
@@ -379,7 +422,7 @@ export default function ContactPage() {
                           }`}
                       />
                       {errors.subject && (
-                        <p className="mt-1 flex items-center gap-1 text-[11px] text-red-400 font-sans">
+                        <p className="mt-1 flex items-center gap-1 text-[11px] text-red-600 dark:text-red-400 font-sans">
                           <FiAlertCircle className="h-3 w-3 inline" />
                           {errors.subject}
                         </p>
@@ -393,12 +436,13 @@ export default function ContactPage() {
                       htmlFor="contact-message"
                       className="block font-sans text-xs font-semibold text-[var(--text-main)] mb-1"
                     >
-                      Message <span className="text-red-400">*</span>
+                      Message <span className="text-red-600 dark:text-red-400">*</span>
                     </label>
                     <textarea
                       id="contact-message"
                       name="message"
                       rows={3}
+                      maxLength={2000}
                       value={formData.message}
                       onChange={handleChange}
                       placeholder="Tell us about your questions, dataset feedback, or collaboration proposals..."
@@ -408,7 +452,7 @@ export default function ContactPage() {
                         }`}
                     />
                     {errors.message && (
-                      <p className="mt-1 flex items-center gap-1 text-[11px] text-red-400 font-sans">
+                      <p className="mt-1 flex items-center gap-1 text-[11px] text-red-600 dark:text-red-400 font-sans">
                         <FiAlertCircle className="h-3 w-3 inline" />
                         {errors.message}
                       </p>
@@ -445,7 +489,7 @@ export default function ContactPage() {
                             d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
                           />
                         </svg>
-                        <span>Transmitting Telemetry...</span>
+                        <span>Sending Message...</span>
                       </>
                     ) : (
                       <>
@@ -470,7 +514,7 @@ export default function ContactPage() {
                 className="font-mono text-[11px] text-[var(--accent-cyan)] hover:underline flex items-center gap-1 cursor-pointer"
                 title="Click to copy email address"
               >
-                <span>mohdowaisalam177@gmail.com</span>
+                <span>tempremail544@gmail.com</span>
                 {copiedEmail ? <FiCheck className="text-emerald-400 h-3 w-3" /> : <FiCopy className="h-3 w-3" />}
               </button>
             </div>
@@ -525,7 +569,7 @@ export default function ContactPage() {
                 &lt; 35ms Inference
               </div>
               <p className="mt-0.5 text-[10px] sm:text-[11px] text-[var(--text-sub)]">
-                Client-side TensorFlow.js + MediaPipe
+                Client-side ONNX Runtime + MediaPipe
               </p>
             </div>
           </div>

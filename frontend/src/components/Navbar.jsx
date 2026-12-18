@@ -1,7 +1,7 @@
 // Floating glass navbar: hides on scroll down, shows on scroll up,
 // active-section indicator, animated hamburger, glass mobile drawer,
 // and accessible Light/Dark mode theme toggle.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FiSun, FiMoon } from 'react-icons/fi';
 import { useTheme } from '../context/ThemeContext.jsx';
 import { useRouter } from '../context/RouterContext.jsx';
@@ -23,82 +23,129 @@ export default function Navbar() {
   const [scrolled, setScrolled] = useState(false);
   const [active, setActive] = useState('hero');
   const [open, setOpen] = useState(false);
-  const [progress, setProgress] = useState({});
+  const progressBarRefs = useRef({});
+  const stateRef = useRef({ hidden: false, scrolled: false, active: 'hero' });
 
   // Reset navbar visibility and active tab whenever route changes
   useEffect(() => {
+    const isScrolled = (window.__lenis ? window.__lenis.scroll : window.scrollY) > 40;
+    stateRef.current.hidden = false;
+    stateRef.current.scrolled = isScrolled;
     setHidden(false);
-    setScrolled((window.__lenis ? window.__lenis.scroll : window.scrollY) > 40);
+    setScrolled(isScrolled);
     setOpen(false);
 
     if (path === '/contact') {
+      stateRef.current.active = 'contact';
       setActive('contact');
-      setProgress({ contact: 1 });
     } else if (path === '/analytics') {
+      stateRef.current.active = 'analytics';
       setActive('analytics');
-      setProgress({ analytics: 1 });
     } else {
+      stateRef.current.active = 'hero';
       setActive('hero');
     }
   }, [path]);
 
-  // Universal scroll listener for hide/show behavior on all pages (Home, Analytics, Contact)
+  // rAF-batched scroll listener with cached section geometry (zero React state churn during scroll)
   useEffect(() => {
     let lastY = typeof window.__lenis?.scroll === 'number' ? window.__lenis.scroll : window.scrollY;
+    let rafId = 0;
+    let sectionRects = [];
 
-    const onScroll = () => {
+    const measureSections = () => {
+      if (path !== '/') {
+        sectionRects = [];
+        return;
+      }
+      const scrollY = window.scrollY || 0;
+      sectionRects = LINKS.filter((l) => l.isSection).map((l) => {
+        const el = document.getElementById(l.id);
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { id: l.id, top: r.top + scrollY, height: r.height };
+      }).filter(Boolean);
+    };
+
+    const updateOnFrame = () => {
+      rafId = 0;
       const y = typeof window.__lenis?.scroll === 'number' ? window.__lenis.scroll : window.scrollY;
 
-      // Always show navbar at the top of any page
+      let nextScrolled = stateRef.current.scrolled;
+      let nextHidden = stateRef.current.hidden;
+
       if (y <= 40) {
-        setScrolled(false);
-        setHidden(false);
+        nextScrolled = false;
+        nextHidden = false;
       } else {
-        setScrolled(true);
-        // Scroll down past threshold -> hide navbar
+        nextScrolled = true;
         if (y > lastY + 8 && y > 120) {
-          setHidden(true);
+          nextHidden = true;
         } else if (y < lastY - 8) {
-          // Scroll up -> reveal navbar
-          setHidden(false);
+          nextHidden = false;
         }
       }
       lastY = y;
 
-      // Active section tracking (active on Home page)
-      if (path === '/') {
+      if (nextScrolled !== stateRef.current.scrolled) {
+        stateRef.current.scrolled = nextScrolled;
+        setScrolled(nextScrolled);
+      }
+      if (nextHidden !== stateRef.current.hidden) {
+        stateRef.current.hidden = nextHidden;
+        setHidden(nextHidden);
+      }
+
+      if (path === '/' && sectionRects.length > 0) {
+        const vh = window.innerHeight;
         let current = 'hero';
-        for (const l of LINKS) {
-          if (!l.isSection) continue;
-          const el = document.getElementById(l.id);
-          if (el && el.getBoundingClientRect().top < window.innerHeight * 0.42) {
-            current = l.id;
+        for (let i = 0; i < sectionRects.length; i++) {
+          const sec = sectionRects[i];
+          const topRel = sec.top - y;
+          if (topRel < vh * 0.42) {
+            current = sec.id;
+          }
+          const barEl = progressBarRefs.current[sec.id];
+          if (barEl && sec.id === current) {
+            const passed = Math.min(Math.max(-topRel, 0), sec.height);
+            const pct = sec.height ? passed / sec.height : 0;
+            barEl.style.width = `${Math.max(18, pct * 36)}px`;
+            barEl.style.opacity = String(0.5 + pct * 0.5);
           }
         }
-        setActive(current);
-
-        // Section progress calculation for indicators
-        const p = {};
-        for (const l of LINKS) {
-          if (!l.isSection) continue;
-          const el = document.getElementById(l.id);
-          if (!el) continue;
-          const rect = el.getBoundingClientRect();
-          const total = rect.height;
-          const passed = Math.min(Math.max(-rect.top, 0), total);
-          p[l.id] = total ? passed / total : 0;
+        if (current !== stateRef.current.active) {
+          stateRef.current.active = current;
+          setActive(current);
         }
-        setProgress(p);
       }
     };
 
-    window.addEventListener('scroll', onScroll, { passive: true });
+    const onScroll = () => {
+      if (!rafId) rafId = requestAnimationFrame(updateOnFrame);
+    };
+
+    measureSections();
+    // Re-measure cleanly after layout/Reveal settle and window resize
+    const settleTimer = setTimeout(measureSections, 450);
+    window.addEventListener('resize', measureSections, { passive: true });
+    let ro;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(measureSections);
+      ro.observe(document.body);
+    }
+
     if (window.__lenis) {
       window.__lenis.on('scroll', onScroll);
+    } else {
+      window.addEventListener('scroll', onScroll, { passive: true });
     }
-    onScroll();
+    updateOnFrame();
 
     return () => {
+      clearTimeout(settleTimer);
+      if (rafId) cancelAnimationFrame(rafId);
+      ro?.disconnect();
+      window.removeEventListener('resize', measureSections);
       window.removeEventListener('scroll', onScroll);
       if (window.__lenis) {
         window.__lenis.off('scroll', onScroll);
@@ -165,7 +212,6 @@ export default function Navbar() {
           <ul className="hidden items-center gap-1 lg:flex">
             {LINKS.map((l) => {
               const isActive = active === l.id;
-              const pct = progress[l.id] || 0;
               return (
                 <li key={l.id} className="relative">
                   <a
@@ -188,8 +234,12 @@ export default function Navbar() {
                     <span className="relative z-10">{l.label}</span>
                     {isActive && (
                       <span
+                        ref={(el) => {
+                          if (el) progressBarRefs.current[l.id] = el;
+                          else delete progressBarRefs.current[l.id];
+                        }}
                         className="absolute -bottom-[3px] left-1/2 h-[2px] -translate-x-1/2 rounded-full bg-gradient-to-r from-[#00D9FF] to-[#168BFF] transition-all shadow-[0_0_8px_rgba(0,217,255,0.7)]"
-                        style={{ width: `${Math.max(18, pct * 36)}px`, opacity: 0.5 + pct * 0.5 }}
+                        style={{ width: l.isPage ? '36px' : '18px', opacity: l.isPage ? 1 : 0.5 }}
                         aria-hidden="true"
                       />
                     )}
@@ -276,6 +326,7 @@ export default function Navbar() {
 
           {/* Theme Toggle Pill for Mobile */}
           <button
+            tabIndex={open ? undefined : -1}
             onClick={() => {
               toggleTheme();
               setOpen(false);
@@ -300,6 +351,7 @@ export default function Navbar() {
             href="https://github.com/OwaisAlam546/Sign-Language-Interpreter"
             target="_blank"
             rel="noopener noreferrer"
+            tabIndex={open ? undefined : -1}
             className={`glass-card mt-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-6 py-2.5 font-mono text-xs uppercase tracking-widest text-[var(--text-sub)] transition-all duration-500 hover:border-[var(--accent-cyan)] hover:text-[var(--accent-cyan)] ${open ? 'opacity-100' : 'opacity-0'}`}
             style={{ transitionDelay: '380ms' }}
           >

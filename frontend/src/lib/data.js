@@ -14,20 +14,26 @@ export const LETTERS = [
   ['J', 'Pinky raised, traces a dynamic J swooping arc'],
   ['K', 'Index up, middle angled forward, thumb between'],
   ['L', 'Index up, thumb extended 90 degrees forming an L'],
-  ['M', 'Three fingers folded over tucked thumb'],
-  ['N', 'Two fingers folded over tucked thumb'],
-  ['O', 'All fingertips curved together touching thumb'],
-  ['P', 'Downward pointing K sign with index forward'],
+  ['M', 'Three fingers draped down over tucked thumb'],
+  ['N', 'Two fingers draped down over tucked thumb'],
+  ['O', 'Side O ring: fingertips curved to meet thumb tip'],
+  ['P', 'Index pointing horizontally, middle down touching thumb'],
   ['Q', 'Downward pointing G sign with thumb parallel'],
   ['R', 'Index and middle fingers crossed upright'],
   ['S', 'Solid fist with thumb wrapped across fingers'],
-  ['T', 'Thumb tucked between index and middle in a fist'],
+  ['T', 'Palm forward: three fingers curled, hooked index & thumb out'],
   ['U', 'Index and middle extended straight up together'],
   ['V', 'Peace sign — index and middle upright in a V'],
   ['W', 'Three fingers (index, middle, ring) spread upright'],
   ['X', 'Index finger hooked / bent at joint in a fist'],
   ['Y', 'Thumb and pinky extended wide (hang-loose sign)'],
   ['Z', 'Index extended, tracing a dynamic Z in the air'],
+];
+
+// Control gestures supported in live translation (live Swipe-Left DEL + static ONNX SPACE).
+export const CONTROL_SIGNS = [
+  ['DEL', 'Live swipe delete: open right palm sweeps right to left'],
+  ['SPACE', 'Palm-up open hand with thumb raised and fingers forward'],
 ];
 
 // Common word-level gestures with animated letter sequence and dynamic motion.
@@ -123,61 +129,6 @@ export const MODEL = {
   epochs: 'not recorded',
   trainSplit: 'not independently evaluated',
 };
-
-// Confusion-map-style preview cells (letter -> confidence, simplified heat map).
-export const CONFUSION_HEAT = [
-  0.98, 0.02, 0.00, 0.01, 0.99, 0.00, 0.97, 0.03, 0.98, 0.01,
-  0.96, 0.04, 0.99, 0.02, 0.95, 0.97, 0.02, 0.98, 0.01, 0.96,
-  0.99, 0.02, 0.97, 0.98, 0.03, 0.95,
-];
-
-export const TECH_STACK = [
-  { name: 'React', role: 'Interface', color: '#61DAFB' },
-  { name: 'ONNX Runtime Web', role: 'Browser ML', color: '#00D9FF' },
-  { name: 'Express', role: 'API Gateway', color: '#FFFFFF' },
-  { name: 'FastAPI', role: 'AI Service', color: '#009688' },
-  { name: 'TensorFlow', role: 'Deep Learning', color: '#FF6F00' },
-  { name: 'Keras', role: 'Model', color: '#D00000' },
-  { name: 'MediaPipe', role: 'Hand Tracking', color: '#34C759' },
-  { name: 'Python', role: 'Backend ML', color: '#3776AB' },
-  { name: 'MongoDB', role: 'Database', color: '#10AA50' },
-];
-
-export const ARCH_STEPS = [
-  { label: 'Frontend', sub: 'React · Live UI', color: 'from-sky-400 to-cyan-400' },
-  { label: 'MediaPipe', sub: '21 landmarks (browser)', color: 'from-cyan-400 to-teal-400' },
-  { label: 'ONNX Runtime Web', sub: '90D · 28-class classifier', color: 'from-teal-400 to-emerald-400' },
-  { label: 'Express Gateway', sub: 'Auth · REST · Proxy', color: 'from-emerald-400 to-green-400' },
-  { label: 'FastAPI Service', sub: 'Optional Keras & TTS', color: 'from-green-400 to-orange-400' },
-  { label: 'Speech Engine', sub: 'Web Speech TTS', color: 'from-orange-400 to-rose-400' },
-];
-
-export const TEAM = [
-  {
-    name: 'Mohammed Owais Alam',
-    id: 'U18MB24S0105',
-    role: 'Developer — Model Training & Backend',
-    initials: 'MO',
-    gradient: 'from-sky-400 to-cyan-400',
-    points: ['Neural model training', 'FastAPI backend', 'Dataset curation'],
-  },
-  {
-    name: 'Niranjan M',
-    id: 'U18MB24S0106',
-    role: 'Developer — Frontend & UI/UX',
-    initials: 'NM',
-    gradient: 'from-violet-400 to-fuchsia-400',
-    points: ['Realtime interface', 'Webcam & speech UX', 'Accessibility design'],
-  },
-  {
-    name: 'Raman Bharadwaj',
-    id: 'U18MB24S0107',
-    role: 'Developer — Computer Vision & Testing',
-    initials: 'RB',
-    gradient: 'from-cyan-400 to-violet-400',
-    points: ['MediaPipe pipeline', 'Hand landmark tuning', 'Accuracy testing'],
-  },
-];
 
 // Future-work roadmap (shown compactly inside the Team section).
 export const FUTURE = [

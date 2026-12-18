@@ -62,6 +62,7 @@ export default defineConfig({
       output: {
         manualChunks: {
           mediapipe: ['@mediapipe/tasks-vision'],
+          onnx: ['onnxruntime-web/wasm'],
           motion: ['framer-motion', 'gsap', 'lenis'],
           icons: ['react-icons'],
         },

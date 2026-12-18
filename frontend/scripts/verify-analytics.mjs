@@ -4,49 +4,35 @@ import { ANALYTICS_DATA } from '../src/lib/analyticsData.js';
 
 console.log('Testing Analytics Data Architecture...');
 
-// 1. Metrics Integrity: strictly null / unmeasured
-assert.equal(ANALYTICS_DATA.metrics.accuracy.value, null);
-assert.equal(ANALYTICS_DATA.metrics.precision.value, null);
-assert.equal(ANALYTICS_DATA.metrics.recall.value, null);
-assert.equal(ANALYTICS_DATA.metrics.f1.value, null);
-assert.equal(ANALYTICS_DATA.metrics.latency.value, null);
-assert.equal(ANALYTICS_DATA.status.badge, 'Awaiting Verified Evaluation');
+// 1. Held-out A–Z Benchmark Integrity (from benchmarkEvaluationData.json)
+assert.equal(ANALYTICS_DATA.classes.length, 26);
+assert.equal(ANALYTICS_DATA.classes[0], 'A');
+assert.equal(ANALYTICS_DATA.classes[25], 'Z');
+assert.equal(ANALYTICS_DATA.raw.total_samples, 1762);
+assert.equal(typeof ANALYTICS_DATA.raw.accuracy, 'number');
+assert.ok(ANALYTICS_DATA.raw.accuracy > 0.99 && ANALYTICS_DATA.raw.accuracy <= 1.0);
+assert.equal(ANALYTICS_DATA.status.badge, 'Historical 26-Class Benchmark Snapshot');
 
-// 2. Dataset verified stats
-assert.equal(ANALYTICS_DATA.dataset.totalSamples, 11742);
-assert.equal(ANALYTICS_DATA.dataset.classesCount, 26);
-assert.equal(ANALYTICS_DATA.dataset.trainSamples, null);
-assert.equal(ANALYTICS_DATA.dataset.valSamples, null);
-assert.equal(ANALYTICS_DATA.dataset.testSamples, null);
-assert.equal(Object.keys(ANALYTICS_DATA.dataset.samplesPerClass).length, 26);
-assert.equal(ANALYTICS_DATA.dataset.samplesPerClass.A, 455);
-assert.equal(ANALYTICS_DATA.dataset.samplesPerClass.S, 500);
-
-// 3. Class-wise A-Z performance
+// 2. Class-wise A–Z performance & 26x26 Confusion Matrix
 assert.equal(ANALYTICS_DATA.classPerformance.length, 26);
 assert.equal(ANALYTICS_DATA.classPerformance[0].label, 'A');
 assert.equal(ANALYTICS_DATA.classPerformance[25].label, 'Z');
-assert.equal(ANALYTICS_DATA.classPerformance.every((c) => c.accuracy === null), true);
+assert.equal(ANALYTICS_DATA.classPerformance.every((c) => typeof c.accuracy === 'number' && c.support > 0), true);
+assert.equal(ANALYTICS_DATA.confusionMatrix.length, 26);
+assert.equal(ANALYTICS_DATA.confusionMatrix[0].length, 26);
+assert.equal(ANALYTICS_DATA.confusions.totalErrors, 6);
+assert.equal(ANALYTICS_DATA.confusions.testMisclassifications.length, 6);
 
-// 4. Confusion matrix
-assert.equal(ANALYTICS_DATA.confusionMatrix.labels.length, 26);
-assert.equal(ANALYTICS_DATA.confusionMatrix.data, null);
+// 3. Global Sign Language Landscape
+assert.equal(ANALYTICS_DATA.globalLinguistics.regions.length >= 3, true);
 
-// 5. Training history
-assert.equal(ANALYTICS_DATA.trainingHistory.epochs, null);
-assert.equal(ANALYTICS_DATA.trainingHistory.trainAccuracy, null);
-assert.equal(ANALYTICS_DATA.trainingHistory.statusMessage, 'Training history not available');
+// 4. Analytics Page & Navigation Integration (must NOT reference legacy 27-class HELLO prototype)
+const analyticsSrc = await readFile(new URL('../src/sections/AnalyticsPage.jsx', import.meta.url), 'utf8');
+assert.equal(analyticsSrc.includes('offlineValidationReport'), false, 'AnalyticsPage must not import stale 27-class report');
+assert.equal(analyticsSrc.includes('27 Prototype'), false, 'AnalyticsPage must not display 27 Prototype Classes');
+assert.equal(analyticsSrc.includes('HELLO'), false, 'AnalyticsPage must not include HELLO class');
+assert.match(analyticsSrc, /Per-Class Validation Matrix \(28 Classes: A–Z, DEL, SPACE\)/);
 
-// 6. Stability and Errors
-assert.equal(ANALYTICS_DATA.stability.recordedSequence, null);
-assert.equal(ANALYTICS_DATA.errors.mostChallengingClasses, null);
-assert.equal(ANALYTICS_DATA.errors.commonConfusions, null);
-
-// 7. Global Sign Language Landscape
-assert.equal(ANALYTICS_DATA.landscape.primaryHub.name, 'Bengaluru, India');
-assert.equal(ANALYTICS_DATA.landscape.languages.length >= 8, true);
-
-// 8. Navigation & Integration verification
 const modelSrc = await readFile(new URL('../src/sections/Model.jsx', import.meta.url), 'utf8');
 assert.match(modelSrc, /View Detailed Analysis/);
 assert.match(modelSrc, /\/analytics/);

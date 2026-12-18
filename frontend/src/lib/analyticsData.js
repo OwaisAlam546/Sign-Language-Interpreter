@@ -1,6 +1,6 @@
 // Centralized Analytics Data Structure for SignSpeak AI
 // Directly powered by verified benchmark evaluation results on 1,762 held-out test frames
-import benchmarkRaw from './benchmarkEvaluationData.json';
+import benchmarkRaw from './benchmarkEvaluationData.json' with { type: 'json' };
 
 // Handshape anatomical descriptions & camera signing tips for ASL letters A–Z
 const HANDSHAPE_DETAILS = {

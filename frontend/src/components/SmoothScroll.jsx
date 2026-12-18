@@ -29,16 +29,34 @@ export default function SmoothScroll({ children }) {
     gsap.ticker.add(tick);
     gsap.ticker.lagSmoothing(0);
 
-    // Initial refresh once DOM is rendered
+    // Initial refresh once DOM is rendered + debounced observer for lazy sections / dynamic view toggles
     const refreshTimer = setTimeout(() => {
       ScrollTrigger.refresh();
     }, 200);
 
-    const onResize = () => ScrollTrigger.refresh();
+    let refreshRaf = 0;
+    const scheduleRefresh = () => {
+      if (refreshRaf) return;
+      refreshRaf = requestAnimationFrame(() => {
+        refreshRaf = 0;
+        ScrollTrigger.refresh();
+      });
+    };
+
+    const resizeObserver = typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(scheduleRefresh)
+      : null;
+    if (resizeObserver && document.body) {
+      resizeObserver.observe(document.body);
+    }
+
+    const onResize = () => scheduleRefresh();
     window.addEventListener('resize', onResize);
 
     return () => {
       clearTimeout(refreshTimer);
+      if (refreshRaf) cancelAnimationFrame(refreshRaf);
+      resizeObserver?.disconnect();
       window.removeEventListener('resize', onResize);
       gsap.ticker.remove(tick);
       lenis.destroy();

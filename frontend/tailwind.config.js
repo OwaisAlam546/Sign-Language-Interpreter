@@ -4,6 +4,23 @@ export default {
   content: ['./index.html', './src/**/*.{js,jsx}'],
   theme: {
     extend: {
+      screens: {
+        xs: '420px',
+      },
+      spacing: {
+        4.5: '1.125rem',
+        13: '3.25rem',
+        18: '4.5rem',
+      },
+      opacity: {
+        6: '0.06',
+        8: '0.08',
+        12: '0.12',
+        14: '0.14',
+      },
+      transitionDuration: {
+        400: '400ms',
+      },
       colors: {
         // Dark Mode exact reference palette
         deep: '#05080D',
@@ -86,22 +103,22 @@ export default {
           to: { transform: 'translateX(-50%)' },
         },
         gridPan: {
-          from: { backgroundPosition: '0 0' },
-          to: { backgroundPosition: '0 48px' },
+          from: { transform: 'translate3d(0, 0, 0)' },
+          to: { transform: 'translate3d(0, 48px, 0)' },
         },
         scan: {
-          '0%': { top: '8%', opacity: '0' },
+          '0%': { transform: 'translate3d(0, 36%, 0)', opacity: '0' },
           '12%': { opacity: '1' },
           '88%': { opacity: '1' },
-          '100%': { top: '88%', opacity: '0' },
+          '100%': { transform: 'translate3d(0, 300%, 0)', opacity: '0' },
         },
         wave: {
           '0%,100%': { transform: 'scaleY(0.3)' },
           '50%': { transform: 'scaleY(1)' },
         },
         shimmer: {
-          from: { backgroundPosition: '-200% 0' },
-          to: { backgroundPosition: '200% 0' },
+          from: { transform: 'translate3d(0, 0, 0)' },
+          to: { transform: 'translate3d(100%, 0, 0)' },
         },
         blink: {
           '0%,100%': { opacity: '1' },

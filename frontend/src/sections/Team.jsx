@@ -4,6 +4,7 @@ import Reveal from '../components/Reveal.jsx';
 import SectionHeading from '../components/SectionHeading.jsx';
 import AccordionGallery from '../components/AccordionGallery/AccordionGallery.jsx';
 import { FUTURE } from '../lib/data.js';
+import { useRouter } from '../context/RouterContext.jsx';
 
 // Team members list with Mohammed Owais Alam placed squarely in the MIDDLE (Index 1) as the Project Leader
 const TEAM_MEMBERS = [
@@ -70,6 +71,7 @@ const TEAM_MEMBERS = [
 export default function Team() {
   // Center card (Mohammed Owais Alam at index 1) is active by default
   const [activeIdx, setActiveIdx] = useState(1);
+  const { navigate } = useRouter();
   const activeMember = TEAM_MEMBERS[activeIdx] || TEAM_MEMBERS[1];
 
   // Prepare items for React Bits AccordionGallery
@@ -201,6 +203,10 @@ export default function Team() {
                     })}
                     <a
                       href="/contact"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        navigate('/contact');
+                      }}
                       className="glass-frosted glass-interactive inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-mono text-xs text-slate-200 transition-all hover:border-cyan-400/40 hover:text-cyan-200"
                     >
                       <FiMail className="h-3 w-3 text-cyan-300" />

@@ -18,9 +18,3 @@ export const HAND_CONNECTIONS = [
 // Per-hand accent (hand 0 cyan, hand 1 violet) — same language as
 // the rest of the UI (cyan sky-400 → violet-500 gradient).
 export const HAND_COLORS = ['#22D3EE', '#C084FC'];
-
-// Gesture → letter/word used by the live transcription panel.
-export const GESTURE_LETTER = {
-  A: 'A', B: 'B', D: 'D', PEACE: 'V', THREE: '3', FOUR: '4',
-  L: 'L', O: 'O', THUMBS_UP: 'U',
-};
