@@ -99,30 +99,32 @@ export function Particles({ className = '', count = 52, isDark: propIsDark }) {
       };
     });
 
-    const corners = [
-      [0.01, 0.16, 0.01, 0.18, 6],
-      [0.84, 0.99, 0.01, 0.18, 6],
-      [0.01, 0.16, 0.82, 0.99, 6],
-      [0.84, 0.99, 0.82, 0.99, 6],
-    ];
-    corners.forEach(([xMin, xMax, yMin, yMax, n], cIdx) => {
-      for (let k = 0; k < n; k++) {
-        pts.push({
-          x: (xMin + Math.random() * (xMax - xMin)) * (w || 1),
-          y: (yMin + Math.random() * (yMax - yMin)) * (h || 1),
-          vx: 0,
-          vy: 0,
-          baseR: Math.random() * 1.6 + 2.0,
-          pulsePhase: 0,
-          pulseSpeed: 0,
-          isCyan: (cIdx + k) % 3 !== 0,
-          pullX: 0,
-          pullY: 0,
-          rx: 0,
-          ry: 0,
-        });
-      }
-    });
+    if (count >= 50) {
+      const corners = [
+        [0.01, 0.16, 0.01, 0.18, 6],
+        [0.84, 0.99, 0.01, 0.18, 6],
+        [0.01, 0.16, 0.82, 0.99, 6],
+        [0.84, 0.99, 0.82, 0.99, 6],
+      ];
+      corners.forEach(([xMin, xMax, yMin, yMax, n], cIdx) => {
+        for (let k = 0; k < n; k++) {
+          pts.push({
+            x: (xMin + Math.random() * (xMax - xMin)) * (w || 1),
+            y: (yMin + Math.random() * (yMax - yMin)) * (h || 1),
+            vx: 0,
+            vy: 0,
+            baseR: Math.random() * 1.6 + 2.0,
+            pulsePhase: 0,
+            pulseSpeed: 0,
+            isCyan: (cIdx + k) % 3 !== 0,
+            pullX: 0,
+            pullY: 0,
+            rx: 0,
+            ry: 0,
+          });
+        }
+      });
+    }
 
     const draw = () => {
       ctx.clearRect(0, 0, w, h);
@@ -260,7 +262,8 @@ export function Particles({ className = '', count = 52, isDark: propIsDark }) {
         }
       }
 
-      // Inter-particle connecting lines (continuous neural network with soft cyan glow)
+      // Inter-particle connecting lines (universal background only)
+      if (count >= 50) {
       for (let i = 0; i < pts.length; i++) {
         const pi = pts[i];
         for (let j = i + 1; j < pts.length; j++) {
@@ -269,7 +272,7 @@ export function Particles({ className = '', count = 52, isDark: propIsDark }) {
           const dy = pi.ry - pj.ry;
           const d = Math.hypot(dx, dy);
 
-          if (d < 145) {
+          if (d < 105) {
             let lineProx = 0;
             if (!isTouch && hasMouse) {
               const mx = (pi.rx + pj.rx) / 2;
@@ -278,17 +281,17 @@ export function Particles({ className = '', count = 52, isDark: propIsDark }) {
               lineProx = Math.max(0, 1 - dCursor / 180);
             }
 
-            const distRatio = 1 - d / 145;
+            const distRatio = 1 - d / 105;
 
             if (currentDark) {
-              const baseAlpha = distRatio * (0.36 + lineProx * 0.35);
+              const baseAlpha = distRatio * (0.24 + lineProx * 0.25);
 
               // 1. Subtle soft cyan outer glow pass
               ctx.beginPath();
               ctx.moveTo(pi.rx, pi.ry);
               ctx.lineTo(pj.rx, pj.ry);
-              ctx.strokeStyle = `rgba(0, 229, 255, ${baseAlpha * 0.30})`;
-              ctx.lineWidth = 2.6 + lineProx * 1.6;
+              ctx.strokeStyle = `rgba(0, 229, 255, ${baseAlpha * 0.22})`;
+              ctx.lineWidth = 2.0 + lineProx * 1.2;
               ctx.stroke();
 
               // 2. Crisp, clearly visible luminous cyan core pass
@@ -296,10 +299,10 @@ export function Particles({ className = '', count = 52, isDark: propIsDark }) {
               ctx.moveTo(pi.rx, pi.ry);
               ctx.lineTo(pj.rx, pj.ry);
               ctx.strokeStyle = `rgba(0, 229, 255, ${baseAlpha})`;
-              ctx.lineWidth = 0.95 + lineProx * 0.55;
+              ctx.lineWidth = 0.8 + lineProx * 0.4;
               ctx.stroke();
             } else {
-              const alpha = distRatio * (0.22 + lineProx * 0.22);
+              const alpha = distRatio * (0.14 + lineProx * 0.16);
               ctx.beginPath();
               ctx.moveTo(pi.rx, pi.ry);
               ctx.lineTo(pj.rx, pj.ry);
@@ -309,6 +312,7 @@ export function Particles({ className = '', count = 52, isDark: propIsDark }) {
             }
           }
         }
+      }
       }
 
       if (!reduce && false) {

@@ -988,7 +988,7 @@ export default function LiveDemo() {
 
   return (
     <section id="demo" className="relative z-10 px-4 sm:px-6 lg:px-8 py-8 sm:py-10 md:py-12 overflow-hidden">
-      <Particles className="pointer-events-none absolute inset-0 z-0 opacity-35 dark:opacity-25" count={34} />
+      <Particles className="pointer-events-none absolute inset-0 z-0 opacity-35 dark:opacity-25" count={18} />
       <div className={`relative z-10 mx-auto ${showDiagnostics ? 'max-w-[1640px]' : 'max-w-7xl'}`}>
         <SectionHeading
           eyebrow="Live Recognition"

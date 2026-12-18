@@ -767,7 +767,7 @@ export default function SupportedGestures() {
 
   return (
     <section id="gestures" className="relative z-10 px-4 sm:px-6 lg:px-8 py-8 sm:py-10 md:py-12 overflow-hidden">
-      <Particles className="pointer-events-none absolute inset-0 z-0 opacity-35 dark:opacity-25" count={34} />
+      <Particles className="pointer-events-none absolute inset-0 z-0 opacity-35 dark:opacity-25" count={18} />
       <div className="relative z-10 mx-auto max-w-7xl">
         <SectionHeading
           eyebrow="Interactive Sign Library"
