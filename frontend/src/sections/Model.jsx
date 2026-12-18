@@ -128,7 +128,7 @@ function Gauge({ value }) {
 
   return (
     <div className="relative grid place-items-center">
-      <svg viewBox="0 0 160 160" className="w-36 sm:w-40 md:w-44" role="img" aria-label={`Overall accuracy ${value} percent`}>
+      <svg viewBox="0 0 160 160" className="w-44 sm:w-48 md:w-52" role="img" aria-label={`Overall accuracy ${value} percent`}>
         <defs>
           <linearGradient id="gauge-grad" x1="0%" y1="0%" x2="100%" y2="100%">
             <stop offset="0%" stopColor="#00D9FF" />
@@ -146,8 +146,8 @@ function Gauge({ value }) {
           style={{ filter: 'drop-shadow(0 0 10px rgba(34,211,238,0.55))' }}
         />
       </svg>
-      <div className="absolute text-center">
-        <div className="font-display text-4xl sm:text-5xl font-bold tracking-tight">
+      <div className="absolute px-4 text-center">
+        <div className="font-display text-2xl sm:text-3xl font-bold tracking-tight">
           <span className="grad-text"><Counter to={value} decimals={1} suffix="%" /></span>
         </div>
         <div className="mt-0.5 font-mono text-[9px] uppercase tracking-[0.24em] text-slate-500">Overall Accuracy</div>
