@@ -70,7 +70,7 @@ export function Particles({ className = '', count = 52, isDark: propIsDark }) {
       targetMouse.y = h / 2;
     };
 
-    if (!isTouch) {
+    if (false && !isTouch) {
       window.addEventListener('mousemove', onMouseMove, { passive: true });
       document.addEventListener('mouseleave', onMouseLeave);
     }
@@ -315,11 +315,7 @@ export function Particles({ className = '', count = 52, isDark: propIsDark }) {
       }
       }
 
-      if (!reduce && false) {
-        raf = requestAnimationFrame(() => {
-          if (!document.hidden) draw();
-        });
-      }
+      // Static render: no requestAnimationFrame loop
     };
 
     const onResizeStatic = () => {
